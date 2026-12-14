@@ -477,7 +477,16 @@ describe("rank stage — regressions #5, #9, #10, #11, #13, #23 and status rules
       const wd = mkdtempSync(join(tmpdir(), `covscout-rank-top${top}-`));
       try {
         writeStageArtifacts(wd, units, perUnit, top);
-        const cliRes = await runProcess(process.execPath, [
+        const runRes = await runProcess(process.execPath, [
+          "src/cli.ts",
+          "--stage",
+          "rank",
+          "--workdir",
+          wd,
+        ]);
+        assert.equal(runRes.exitCode, EXIT_CODES.OK, `stderr: ${runRes.stderr}`);
+
+        const dumpRes = await runProcess(process.execPath, [
           "src/cli.ts",
           "--stage",
           "rank",
@@ -485,8 +494,8 @@ describe("rank stage — regressions #5, #9, #10, #11, #13, #23 and status rules
           wd,
           "--dump",
         ]);
-        assert.equal(cliRes.exitCode, EXIT_CODES.OK, `stderr: ${cliRes.stderr}`);
-        const dumped = JSON.parse(cliRes.stdout) as { status: string; data: RankData };
+        assert.equal(dumpRes.exitCode, EXIT_CODES.OK, `stderr: ${dumpRes.stderr}`);
+        const dumped = JSON.parse(dumpRes.stdout) as { status: string; data: RankData };
         assert.equal(dumped.status, "ok");
         assert.equal(dumped.data.top, top);
         assert.equal(dumped.data.selected.length, top);

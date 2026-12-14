@@ -8,6 +8,7 @@ import {
   type StageName,
 } from "./artifacts/schemas.ts";
 import {
+  artifactFilePath,
   defaultArtifactRegistry,
   readArtifact,
   type ArtifactRegistry,
@@ -151,7 +152,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
     if (workdir === undefined) {
       throw new CliUsageError("--workdir <dir> is required when using --stage <name>");
     }
-    if (stage === "intake" && repo === undefined) {
+    if (stage === "intake" && !dump && repo === undefined) {
       throw new CliUsageError("<repo> is required when using --stage intake");
     }
   } else {
@@ -222,6 +223,36 @@ export async function runCli(argv: readonly string[], deps: RunCliDeps = {}): Pr
   if (args.stage !== undefined) {
     const workdir = args.workdir!;
     const spec = resolveStage(args.stage);
+
+    if (args.dump) {
+      if (spec.writesArtifact === null) {
+        io.stderr(`Stage "${args.stage}" does not produce a JSON artifact to dump\n`);
+        return EXIT_CODES.FAILED;
+      }
+      const targetPath = artifactFilePath(workdir, spec.writesArtifact);
+      if (!existsSync(targetPath)) {
+        io.stderr(
+          `Artifact "${spec.writesArtifact}.json" not found in workdir "${workdir}" (${targetPath})\n`,
+        );
+        return EXIT_CODES.FAILED;
+      }
+      try {
+        const artifact = readArtifact(workdir, spec.writesArtifact, registry);
+        io.stdout(`${JSON.stringify(artifact, null, 2)}\n`);
+        if (artifact.status === "failed") {
+          return EXIT_CODES.FAILED;
+        }
+        if (artifact.status === "degraded") {
+          return EXIT_CODES.DEGRADED;
+        }
+        return EXIT_CODES.OK;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        io.stderr(`Failed to dump artifact "${spec.writesArtifact}.json" in workdir "${workdir}": ${msg}\n`);
+        return EXIT_CODES.FAILED;
+      }
+    }
+
     const ctx = createStageContext(args.stage, workdir, registry, stageInput);
 
     try {
@@ -229,15 +260,6 @@ export async function runCli(argv: readonly string[], deps: RunCliDeps = {}): Pr
       if (result.status === "failed") {
         io.stderr(`Stage "${args.stage}" failed: ${result.reasons.join("; ")}\n`);
         return EXIT_CODES.FAILED;
-      }
-
-      if (args.dump) {
-        if (spec.writesArtifact === null) {
-          io.stderr(`Stage "${args.stage}" does not produce a JSON artifact to dump\n`);
-          return EXIT_CODES.FAILED;
-        }
-        const artifact = readArtifact(workdir, spec.writesArtifact, registry);
-        io.stdout(`${JSON.stringify(artifact, null, 2)}\n`);
       }
 
       if (result.status === "degraded") {

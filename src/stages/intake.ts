@@ -166,6 +166,15 @@ export async function runIntakeStage(ctx: StageContext): Promise<StageStatus> {
     history: ctx.options?.history ?? false,
   };
 
+  const clonePath = resolve(ctx.workdir, "repo");
+  if (existsSync(clonePath)) {
+    // A refusal writes nothing: preserve existing intake.json and all other artifacts untouched.
+    return {
+      status: "failed",
+      reasons: [`Clone destination already exists and will not be overwritten: "${clonePath}"`],
+    };
+  }
+
   try {
     const gitVersion = await runGit(["--version"], GIT_QUICK_TIMEOUT_MS);
     if (gitVersion.timedOut) {
@@ -178,11 +187,6 @@ export async function runIntakeStage(ctx: StageContext): Promise<StageStatus> {
   } catch (err: unknown) {
     const detail = err instanceof Error ? err.message : String(err);
     return fail(`git is not available: ${detail}`);
-  }
-
-  const clonePath = resolve(ctx.workdir, "repo");
-  if (existsSync(clonePath)) {
-    return fail(`Clone destination already exists and will not be overwritten: "${clonePath}"`);
   }
 
   const source = classifyRepoSource(repoInput);

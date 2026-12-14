@@ -395,7 +395,7 @@ describe("intake stage", () => {
     const workdir = mkdtempSync(join(tmpdir(), "covscout-cli-intake-"));
 
     try {
-      const res = await runProcess(process.execPath, [
+      const runRes = await runProcess(process.execPath, [
         "src/cli.ts",
         "--stage",
         "intake",
@@ -406,12 +406,21 @@ describe("intake stage", () => {
         "--build-timeout",
         "20",
         "--history",
-        "--dump",
         repo,
       ]);
+      assert.equal(runRes.exitCode, EXIT_CODES.OK, `expected exit 0, stderr: ${runRes.stderr}`);
+      assert.equal(existsSync(join(workdir, "repo")), true, "--stage mode must not delete clone");
 
-      assert.equal(res.exitCode, EXIT_CODES.OK, `expected exit 0, stderr: ${res.stderr}`);
-      const dumped = JSON.parse(res.stdout) as {
+      const dumpRes = await runProcess(process.execPath, [
+        "src/cli.ts",
+        "--stage",
+        "intake",
+        "--workdir",
+        workdir,
+        "--dump",
+      ]);
+      assert.equal(dumpRes.exitCode, EXIT_CODES.OK, `expected exit 0, stderr: ${dumpRes.stderr}`);
+      const dumped = JSON.parse(dumpRes.stdout) as {
         schemaVersion: number;
         stage: string;
         status: string;
@@ -430,7 +439,57 @@ describe("intake stage", () => {
       });
       assert.equal(dumped.data.language, "java");
       assert.equal(dumped.data.buildSystem.kind, "maven");
-      assert.equal(existsSync(join(workdir, "repo")), true, "--stage mode must not delete clone");
+    } finally {
+      rmTree(repo);
+      rmTree(workdir);
+    }
+  });
+
+  // Regression test #29: a refused repeat intake must not overwrite intake.json (workdir stays usable)
+  it("regression #29: repeat intake exits 2, keeps intake.json byte-identical, and later stages still run", async () => {
+    const repo = await createGitFixtureRepo({ "pom.xml": "<project/>" }, 2);
+    const workdir = mkdtempSync(join(tmpdir(), "covscout-reg29-"));
+
+    try {
+      const firstRes = await runProcess(process.execPath, [
+        "src/cli.ts",
+        "--stage",
+        "intake",
+        "--workdir",
+        workdir,
+        repo,
+      ]);
+      assert.equal(firstRes.exitCode, EXIT_CODES.OK, `first intake failed: ${firstRes.stderr}`);
+
+      const intakeArtifactPath = join(workdir, "artifacts", "intake.json");
+      const originalBytes = readFileSync(intakeArtifactPath);
+
+      const secondRes = await runProcess(process.execPath, [
+        "src/cli.ts",
+        "--stage",
+        "intake",
+        "--workdir",
+        workdir,
+        repo,
+      ]);
+      assert.equal(secondRes.exitCode, EXIT_CODES.FAILED);
+      assert.ok(
+        secondRes.stderr.includes(resolve(workdir, "repo")),
+        `expected refusal reason to name clone path, got: ${secondRes.stderr}`,
+      );
+
+      const afterBytes = readFileSync(intakeArtifactPath);
+      assert.equal(
+        afterBytes.equals(originalBytes),
+        true,
+        "intake.json must stay byte-identical after a refused repeat intake",
+      );
+
+      // Verify a later stage (coverage context reading intake) still works from this workdir.
+      const covCtx = createStageContext("coverage", workdir, defaultArtifactRegistry);
+      const readBack = covCtx.read<IntakeData>("intake");
+      assert.equal(readBack.status, "ok");
+      assert.equal(readBack.data.repo.localPath, resolve(workdir, "repo"));
     } finally {
       rmTree(repo);
       rmTree(workdir);

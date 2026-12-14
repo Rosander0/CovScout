@@ -1,6 +1,8 @@
-# AGENTS.md — covscout v2 (rebuild) — spec revision 2.7
+# AGENTS.md — covscout v2 (rebuild) — spec revision 2.8
 
 This file is the spec and the rulebook. Read it fully before every task. If a task conflicts with this file, stop and flag the conflict. Do not resolve it silently.
+
+Revision 2.8: `--dump` is read-only (it never runs a stage), and a refused intake never touches existing artifacts (regressions 29 and 30, Task 6.1).
 
 Revision 2.7: `--build-timeout` is a total budget across coverage attempts (regression 28).
 
@@ -79,6 +81,7 @@ Rules:
 - Cleanup deletes the clone **only if the current run created it**. A clone that predates the run is never deleted.
 - In the full-run path, if the clone was created and **any** stage fails (including `intake` itself failing after the clone step, for example no supported build system), the clone is removed in a `finally` block. A failed deletion is reported.
 - In `--stage` mode nothing is deleted.
+- **A refusal writes nothing.** A run that refuses to start because `<workdir>/repo` already exists does not write, replace or delete any artifact: the existing `intake.json` and every other artifact stay byte-identical. It prints the reason and exits 2.
 - Success-path cleanup is handled in Task 9.
 
 ### Stage status semantics
@@ -213,7 +216,8 @@ covscout <repo-url-or-path> [--top <n>] [--build-timeout <minutes>] [--history]
 - Flags work in any argument position.
 - `<repo>` is **required** for the full run and for `--stage intake`. For any other `--stage`, it is optional, because the repo is read from the workdir's `intake.json`.
 - `--workdir` is **required** with `--stage`.
-- `--stage <name>` runs one stage from existing artifacts. `--dump` prints that stage's artifact.
+- `--stage <name>` runs one stage from existing artifacts and writes its artifact.
+- `--dump` is **read-only**. With `--stage <name>` it prints that stage's existing artifact and never runs a stage, never spawns a process and never writes or modifies any file. If the artifact does not exist it exits 2 naming the artifact and the workdir. To run a stage and then inspect it, run it without `--dump`, then run it again with `--dump`.
 - Exit codes: `0` ok, `1` degraded result produced, `2` failed, `64` bad usage.
 
 ## 8. Process execution
@@ -263,6 +267,8 @@ All spawning of external processes (git, mvn, gradle) goes through **one module*
   26. the repository's own JaCoCo agent plus ours on the test JVM (fork crash) must trigger the single retry with strategy `repo-agent`
   27. a zero-byte exec file counted as output, and failure artifacts that hide the real error behind stack frames
   28. the coverage retry doubling the user's `--build-timeout` (the budget must be shared across attempts)
+  29. a refused repeat intake overwriting the workdir's valid intake.json with a failed one (the workdir became unusable)
+  30. `--dump` running the stage (side effects, minutes of build time, and clobbering a good artifact when an input had failed)
 - All tests green before a task is reported complete.
 
 ## 10. Process rules for the agent
@@ -289,6 +295,7 @@ All spawning of external processes (git, mvn, gradle) goes through **one module*
 - **Task 4**: `units` stage (Java adapter: JaCoCo XML parsing, folding, source resolution, `unit.id`, coverage, `stubEligible`). If coverage is `unavailable`, the artifact is `degraded` with zero units and a reason. The source-scan fallback is not part of this task.
 - **Task 5**: `churn` stage.
 - **Task 6**: `rank` stage.
+- **Task 6.1**: workdir safety: a refused intake never touches existing artifacts, and `--dump` is read-only.
 - **Task 7**: `stubs` stage (Java adapter, JUnit 5 rendering).
 - **Task 8**: `report` stage, `--history`.
 - **Task 9**: end-to-end run on a small real repo, success-path cleanup, plus the fake-adapter seam test.
