@@ -82,6 +82,11 @@ function writeIntakeAndCoverage(
     return;
   }
 
+  const buildLogPath = resolve(workdir, "logs", "coverage-build-1.log");
+  const isOk = mode === "jacoco";
+  const outcome = isOk ? ("ok" as const) : ("build-failed" as const);
+  const argv = ["mvn.cmd", "test"];
+
   writeArtifact<CoverageRawData>(workdir, "coverage-raw", {
     schemaVersion: 1,
     stage: "coverage",
@@ -93,13 +98,28 @@ function writeIntakeAndCoverage(
       jdk: { versionString: 'java version "26.0.2"' },
       build: {
         kind: "maven",
-        argv: ["mvn.cmd", "test"],
-        exitCode: mode === "jacoco" ? 0 : 1,
+        strategy: "inject",
+        argv,
+        exitCode: isOk ? 0 : 1,
         timedOut: false,
         durationMs: 100,
         truncated: false,
-        logPath: resolve(workdir, "logs", "coverage-build.log"),
+        logPath: buildLogPath,
+        errorExcerpt: isOk ? [] : ["[ERROR] build failed"],
+        forkDump: null,
         logTail: [],
+        attempts: [
+          {
+            strategy: "inject",
+            argv,
+            exitCode: isOk ? 0 : 1,
+            timedOut: false,
+            durationMs: 100,
+            truncated: false,
+            logPath: buildLogPath,
+            outcome,
+          },
+        ],
       },
       reports: reports.map((r) => ({ format: "jacoco-xml" as const, path: r.path, module: r.module })),
       execFiles: [],

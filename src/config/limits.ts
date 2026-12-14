@@ -8,6 +8,7 @@ export const GIT_QUICK_TIMEOUT_MS = 60_000;
 export const GIT_CHURN_LOG_TIMEOUT_MS = 120_000;
 export const GIT_CLONE_TIMEOUT_MS = 10 * 60_000;
 export const TOOL_PROBE_TIMEOUT_MS = 15_000;
+export const COVERAGE_RETRY_MIN_REMAINING_MS = 10_000;
 export const PROCESS_OUTPUT_MAX_BYTES = 10 * 1024 * 1024;
 
 export const JACOCO_VERSION = "0.8.15";

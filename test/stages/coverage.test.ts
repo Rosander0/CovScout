@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
@@ -7,7 +7,12 @@ import {
   buildGradleCoverageArgv,
   buildGradleInitScript,
   buildMavenCoverageArgv,
+  buildMavenRepoAgentArgv,
   createJavaCoverageAdapter,
+  detectMavenAgentClash,
+  extractErrorExcerpt,
+  extractLogTail,
+  isStackFrameLine,
 } from "../../src/adapters/java/coverage.ts";
 import type { CoverageAdapter, CoverageRawData } from "../../src/adapters/types.ts";
 import { defaultArtifactRegistry, readArtifact, writeArtifact } from "../../src/artifacts/store.ts";
@@ -87,41 +92,150 @@ const SAMPLE_JACOCO_XML =
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<!DOCTYPE report PUBLIC "-//JACOCO//DTD Report 1.1//EN" "report.dtd">\n<report name="demo"><package name="com/example"/></report>\n';
 
 describe("CoverageRawDataSchema invariants", () => {
+  const defaultArgv = buildMavenCoverageArgv("mvn.cmd");
+  const defaultLogPath = resolve("logs", "coverage-build-1.log");
   const baseData: CoverageRawData = {
     mode: "jacoco",
     tool: { name: "jacoco", version: JACOCO_VERSION },
     jdk: { versionString: 'java version "26.0.2" 2026-07-21' },
     build: {
       kind: "maven",
-      argv: buildMavenCoverageArgv("mvn.cmd"),
+      strategy: "inject",
+      argv: defaultArgv,
       exitCode: 0,
       timedOut: false,
       durationMs: 100,
       truncated: false,
-      logPath: resolve("logs", "coverage-build.log"),
+      logPath: defaultLogPath,
+      errorExcerpt: [],
+      forkDump: null,
       logTail: ["[INFO] BUILD SUCCESS"],
+      attempts: [
+        {
+          strategy: "inject",
+          argv: defaultArgv,
+          exitCode: 0,
+          timedOut: false,
+          durationMs: 100,
+          truncated: false,
+          logPath: defaultLogPath,
+          outcome: "ok",
+        },
+      ],
     },
     reports: [{ format: "jacoco-xml", path: "target/site/jacoco/jacoco.xml", module: "." }],
     execFiles: ["target/jacoco.exec"],
   };
 
-  it("enforces mode/reports invariant in both directions", () => {
+  it("enforces mode/reports, strategy/attempt consistency, errorExcerpt, and length bounds", () => {
     assert.equal(CoverageRawDataSchema.safeParse(baseData).success, true);
     assert.equal(
-      CoverageRawDataSchema.safeParse({ ...baseData, mode: "unavailable", reports: [], execFiles: [] }).success,
+      CoverageRawDataSchema.safeParse({
+        ...baseData,
+        mode: "unavailable",
+        reports: [],
+        execFiles: [],
+        build: {
+          ...baseData.build,
+          exitCode: 1,
+          errorExcerpt: ["[ERROR] Compilation failure"],
+          attempts: [
+            {
+              ...baseData.build.attempts[0]!,
+              exitCode: 1,
+              outcome: "build-failed",
+            },
+          ],
+        },
+      }).success,
       true,
     );
 
     // mode "jacoco" with empty reports -> invalid
-    const jacocoEmpty = CoverageRawDataSchema.safeParse({ ...baseData, mode: "jacoco", reports: [] });
-    assert.equal(jacocoEmpty.success, false);
+    assert.equal(
+      CoverageRawDataSchema.safeParse({ ...baseData, mode: "jacoco", reports: [] }).success,
+      false,
+    );
 
     // mode "unavailable" with non-empty reports -> invalid
-    const unavailableWithReport = CoverageRawDataSchema.safeParse({
-      ...baseData,
-      mode: "unavailable",
-    });
-    assert.equal(unavailableWithReport.success, false);
+    assert.equal(
+      CoverageRawDataSchema.safeParse({ ...baseData, mode: "unavailable" }).success,
+      false,
+    );
+
+    // strategy mismatch with final attempt -> invalid
+    assert.equal(
+      CoverageRawDataSchema.safeParse({
+        ...baseData,
+        build: { ...baseData.build, strategy: "repo-agent" },
+      }).success,
+      false,
+    );
+
+    // non-empty errorExcerpt when final outcome is ok -> invalid
+    assert.equal(
+      CoverageRawDataSchema.safeParse({
+        ...baseData,
+        build: { ...baseData.build, errorExcerpt: ["[ERROR] stray"] },
+      }).success,
+      false,
+    );
+
+    // empty errorExcerpt when final outcome is non-ok -> invalid
+    assert.equal(
+      CoverageRawDataSchema.safeParse({
+        ...baseData,
+        mode: "unavailable",
+        reports: [],
+        build: {
+          ...baseData.build,
+          exitCode: 1,
+          errorExcerpt: [],
+          attempts: [{ ...baseData.build.attempts[0]!, exitCode: 1, outcome: "build-failed" }],
+        },
+      }).success,
+      false,
+    );
+
+    // >2 attempts -> invalid
+    assert.equal(
+      CoverageRawDataSchema.safeParse({
+        ...baseData,
+        build: {
+          ...baseData.build,
+          attempts: [
+            baseData.build.attempts[0]!,
+            baseData.build.attempts[0]!,
+            baseData.build.attempts[0]!,
+          ],
+        },
+      }).success,
+      false,
+    );
+
+    // >15 logTail lines -> invalid
+    assert.equal(
+      CoverageRawDataSchema.safeParse({
+        ...baseData,
+        build: {
+          ...baseData.build,
+          logTail: Array.from({ length: 16 }, (_, i) => `line ${i}`),
+        },
+      }).success,
+      false,
+    );
+
+    // >20 forkDump lines -> invalid
+    assert.equal(
+      CoverageRawDataSchema.safeParse({
+        ...baseData,
+        build: {
+          ...baseData.build,
+          forkDump: Array.from({ length: 21 }, (_, i) => `dump ${i}`),
+        },
+      }).success,
+      false,
+    );
   });
 });
 
@@ -264,8 +378,8 @@ describe("coverage stage preconditions, classifications, and seam", () => {
     }
   });
 
-  it("classifies non-zero exit (with 40-line logTail), timeout (using intake timeout), no-data argLine, truncation, and unsupported class file", async () => {
-    // 1. Non-zero exit with >40 log lines -> degraded + 40-line logTail
+  it("classifies non-zero exit (with 15-line logTail), timeout (using intake timeout), no-data argLine, truncation, and unsupported class file", async () => {
+    // 1. Non-zero exit with >15 log lines -> degraded + 15-line logTail
     {
       const workdir = mkdtempSync(join(tmpdir(), "covscout-cov-nonzero-"));
       const cloneDir = join(workdir, "repo");
@@ -283,17 +397,18 @@ describe("coverage stage preconditions, classifications, and seam", () => {
           selectAdapter: () => createJavaCoverageAdapter(fakeRun),
         });
         assert.equal(res.status, "degraded");
+        assert.ok(res.reasons[0]!.startsWith("build-failed: log line 1"));
         assert.ok(res.reasons.some((r) => /exit code 1/i.test(r)));
 
         const env = readArtifact<CoverageRawData>(workdir, "coverage-raw");
         assert.equal(env.status, "degraded");
         assert.equal(env.data.mode, "unavailable");
-        assert.equal(env.data.build.logTail.length, 40);
-        assert.equal(env.data.build.logTail[0], "log line 21");
-        assert.equal(env.data.build.logTail[39], "log line 60");
-        assert.equal(env.data.build.logPath, resolve(workdir, "logs", "coverage-build.log"));
+        assert.equal(env.data.build.logTail.length, 15);
+        assert.equal(env.data.build.logTail[0], "log line 46");
+        assert.equal(env.data.build.logTail[14], "log line 60");
+        assert.equal(env.data.build.logPath, resolve(workdir, "logs", "coverage-build-1.log"));
         assert.equal(existsSync(env.data.build.logPath), true);
-        assert.equal(existsSync(join(cloneDir, "coverage-build.log")), false);
+        assert.equal(existsSync(join(cloneDir, "coverage-build-1.log")), false);
       } finally {
         rmTree(workdir);
       }
@@ -490,13 +605,28 @@ describe("coverage stage preconditions, classifications, and seam", () => {
               jdk: { versionString: "fake-jdk 1" },
               build: {
                 kind: "maven",
+                strategy: "inject",
                 argv: ["fake-mvn", "test"],
                 exitCode: 0,
                 timedOut: false,
                 durationMs: 5,
                 truncated: false,
                 logPath: input.logPath,
+                errorExcerpt: [],
+                forkDump: null,
                 logTail: ["fake ok"],
+                attempts: [
+                  {
+                    strategy: "inject",
+                    argv: ["fake-mvn", "test"],
+                    exitCode: 0,
+                    timedOut: false,
+                    durationMs: 5,
+                    truncated: false,
+                    logPath: input.logPath,
+                    outcome: "ok",
+                  },
+                ],
               },
               reports: [{ format: "jacoco-xml", path: "target/site/jacoco/jacoco.xml", module: "." }],
               execFiles: ["target/jacoco.exec"],
@@ -508,7 +638,7 @@ describe("coverage stage preconditions, classifications, and seam", () => {
       const ctx = createStageContext("coverage", workdir, defaultArtifactRegistry);
       const res = await runCoverageStage(ctx, { selectAdapter: () => fakeAdapter });
       assert.equal(res.status, "ok");
-      assert.equal(seenLogPath, resolve(workdir, "logs", "coverage-build.log"));
+      assert.equal(seenLogPath, resolve(workdir, "logs", "coverage-build-1.log"));
 
       const env = readArtifact<CoverageRawData>(workdir, "coverage-raw");
       assert.equal(env.status, "ok");
@@ -516,6 +646,599 @@ describe("coverage stage preconditions, classifications, and seam", () => {
       assert.equal(env.data.jdk.versionString, "fake-jdk 1");
     } finally {
       rmTree(workdir);
+    }
+  });
+});
+
+describe("Task 3.1 coverage hardening (agent-clash retry, diagnostics, regressions #26 and #27)", () => {
+  it("regression #26: detects agent-clash (both signals and each signal alone) and retries once with repo-agent", async () => {
+    const fixtureLog = readFileSync(
+      resolve("test", "fixtures", "coverage", "agent-clash-attempt1.log"),
+      "utf8",
+    );
+
+    const linkageOnly =
+      'Exception in thread "main" java.lang.reflect.InvocationTargetException\n' +
+      "Caused by: java.lang.LinkageError: loader 'bootstrap' attempted duplicate class definition for java.lang.$JaCoCo. (java.lang.$JaCoCo is in module java.base of loader 'bootstrap')\n";
+    const dualAgentsOnly =
+      '[ERROR] Command was cmd.exe /X /C ""C:\\Program Files\\Java\\jdk-26.0.2\\bin\\java" ' +
+      "-javaagent:C:\\\\Users\\\\Vraj\\\\.m2\\\\repository\\\\org\\\\jacoco\\\\org.jacoco.agent\\\\0.8.16\\\\org.jacoco.agent-0.8.16-runtime.jar=destfile=C:\\\\x\\\\target\\\\jacoco.exec " +
+      "-javaagent:C:\\\\Users\\\\Vraj\\\\.m2\\\\repository\\\\org\\\\jacoco\\\\org.jacoco.agent\\\\0.8.15\\\\org.jacoco.agent-0.8.15-runtime.jar=destfile=C:\\\\x\\\\target\\\\jacoco.exec " +
+      '-jar C:\\\\x\\\\target\\\\surefire\\\\surefirebooter.jar"\n';
+
+    // Pure function checks (both signals, each alone, and negatives)
+    assert.equal(detectMavenAgentClash(fixtureLog), true);
+    assert.equal(detectMavenAgentClash(linkageOnly), true);
+    assert.equal(detectMavenAgentClash(dualAgentsOnly), true);
+    assert.equal(
+      detectMavenAgentClash(
+        "[ERROR] Command was java -javaagent:/m2/org/jacoco/org.jacoco.agent/0.8.15/org.jacoco.agent-0.8.15-runtime.jar=destfile=a.exec -jar booter.jar\n",
+      ),
+      false,
+    );
+    // Two separate single-agent lines (e.g. two modules) must not trigger agent-clash
+    assert.equal(
+      detectMavenAgentClash(
+        "java -javaagent:/m2/org.jacoco.agent/0.8.15/a.jar -jar b.jar\n" +
+          "java -javaagent:/m2/org.jacoco.agent/0.8.16/b.jar -jar c.jar\n",
+      ),
+      false,
+    );
+
+    for (const [label, attempt1Output] of [
+      ["both-signals", fixtureLog],
+      ["linkage-only", linkageOnly],
+      ["dual-javaagent-only", dualAgentsOnly],
+    ] as const) {
+      const workdir = mkdtempSync(join(tmpdir(), `covscout-r26-${label}-`));
+      const cloneDir = join(workdir, "repo");
+      mkdirSync(cloneDir, { recursive: true });
+      try {
+        writeIntakeFixture(workdir, cloneDir);
+        const buildCalls: RecordedCall[] = [];
+
+        const fakeRun: ProcessRunner = async (command, args = [], options = {}) => {
+          if (command === "java") return makeFakeResult({ stderr: 'java version "26.0.2"\n' });
+          buildCalls.push({ command, args, options });
+          if (buildCalls.length === 1) {
+            return makeFakeResult({ exitCode: 1, stdout: attempt1Output });
+          }
+          const xmlPath = join(cloneDir, "target", "site", "jacoco", "jacoco.xml");
+          const execPath = join(cloneDir, "target", "jacoco.exec");
+          mkdirSync(dirname(xmlPath), { recursive: true });
+          writeFileSync(xmlPath, SAMPLE_JACOCO_XML, "utf8");
+          writeFileSync(execPath, "non-empty-exec", "utf8");
+          return makeFakeResult({ exitCode: 0, stdout: "[INFO] BUILD SUCCESS\n" });
+        };
+
+        const ctx = createStageContext("coverage", workdir, defaultArtifactRegistry);
+        const res = await runCoverageStage(ctx, {
+          selectAdapter: () => createJavaCoverageAdapter(fakeRun),
+        });
+
+        assert.equal(res.status, "ok", `case ${label} should succeed on retry`);
+        assert.deepEqual(res.reasons, []);
+        assert.equal(buildCalls.length, 2, `case ${label} should invoke Maven twice`);
+        assert.deepEqual(
+          [buildCalls[1]!.command, ...buildCalls[1]!.args],
+          buildMavenRepoAgentArgv("mvn.cmd", JACOCO_VERSION),
+        );
+
+        const env = readArtifact<CoverageRawData>(workdir, "coverage-raw");
+        assert.equal(env.status, "ok");
+        assert.equal(env.data.mode, "jacoco");
+        assert.equal(env.data.build.strategy, "repo-agent");
+        assert.equal(env.data.build.attempts.length, 2);
+        assert.equal(env.data.build.attempts[0]!.strategy, "inject");
+        assert.equal(env.data.build.attempts[0]!.outcome, "agent-clash");
+        assert.equal(
+          env.data.build.attempts[0]!.logPath,
+          resolve(workdir, "logs", "coverage-build-1.log"),
+        );
+        assert.equal(env.data.build.attempts[1]!.strategy, "repo-agent");
+        assert.equal(env.data.build.attempts[1]!.outcome, "ok");
+        assert.equal(
+          env.data.build.attempts[1]!.logPath,
+          resolve(workdir, "logs", "coverage-build-2.log"),
+        );
+        assert.equal(env.data.build.logPath, resolve(workdir, "logs", "coverage-build-2.log"));
+        assert.equal(existsSync(resolve(workdir, "logs", "coverage-build-1.log")), true);
+        assert.equal(existsSync(resolve(workdir, "logs", "coverage-build-2.log")), true);
+        assert.deepEqual(env.data.build.errorExcerpt, []);
+      } finally {
+        rmTree(workdir);
+      }
+    }
+  });
+
+  it("detection negatives: compile error, unsupported-class-file, timeout, and Gradle do NOT retry", async () => {
+    const cases: Array<{
+      name: string;
+      kind: "maven" | "gradle";
+      result: Partial<RunResult>;
+      expectedOutcome: CoverageRawData["build"]["attempts"][number]["outcome"];
+    }> = [
+      {
+        name: "compile-error",
+        kind: "maven",
+        result: {
+          exitCode: 1,
+          stdout: "[ERROR] COMPILATION ERROR :\n[ERROR] /src/Foo.java:[10,5] cannot find symbol\n",
+        },
+        expectedOutcome: "build-failed",
+      },
+      {
+        name: "unsupported-class-file",
+        kind: "maven",
+        result: {
+          exitCode: 1,
+          stderr:
+            "[ERROR] java.lang.IllegalArgumentException: Unsupported class file major version 71\n",
+        },
+        expectedOutcome: "unsupported-class-file",
+      },
+      {
+        name: "timeout",
+        kind: "maven",
+        result: { exitCode: null, timedOut: true, durationMs: 60_000 },
+        expectedOutcome: "timeout",
+      },
+      {
+        name: "gradle-no-retry",
+        kind: "gradle",
+        result: {
+          exitCode: 1,
+          stderr:
+            "Caused by: java.lang.LinkageError: duplicate class definition for java.lang.$JaCoCo\n* What went wrong:\nExecution failed for task ':test'.\n",
+        },
+        expectedOutcome: "build-failed",
+      },
+    ];
+
+    for (const c of cases) {
+      const workdir = mkdtempSync(join(tmpdir(), `covscout-neg-${c.name}-`));
+      const cloneDir = join(workdir, "repo");
+      mkdirSync(cloneDir, { recursive: true });
+      try {
+        writeIntakeFixture(workdir, cloneDir, { kind: c.kind });
+        let buildSpawns = 0;
+        const fakeRun: ProcessRunner = async (cmd) => {
+          if (cmd === "java") return makeFakeResult({ stderr: 'java version "26.0.2"\n' });
+          buildSpawns++;
+          return makeFakeResult(c.result);
+        };
+
+        const ctx = createStageContext("coverage", workdir, defaultArtifactRegistry);
+        const res = await runCoverageStage(ctx, {
+          selectAdapter: () => createJavaCoverageAdapter(fakeRun),
+        });
+        assert.equal(res.status, "degraded", `case ${c.name}`);
+        assert.equal(buildSpawns, 1, `case ${c.name} must not retry`);
+
+        const env = readArtifact<CoverageRawData>(workdir, "coverage-raw");
+        assert.equal(env.status, "degraded");
+        assert.equal(env.data.build.attempts.length, 1);
+        assert.equal(env.data.build.attempts[0]!.outcome, c.expectedOutcome);
+        assert.ok(
+          res.reasons[0]!.startsWith(`${c.expectedOutcome}: `),
+          `first reason should start with classification "${c.expectedOutcome}: ", got "${res.reasons[0]}"`,
+        );
+      } finally {
+        rmTree(workdir);
+      }
+    }
+  });
+
+  it("retries at most once: attempt 2 failing gives degraded, 2 attempts, reasons describing both, no third spawn", async () => {
+    const workdir = mkdtempSync(join(tmpdir(), "covscout-retry-once-"));
+    const cloneDir = join(workdir, "repo");
+    mkdirSync(cloneDir, { recursive: true });
+    try {
+      writeIntakeFixture(workdir, cloneDir);
+      const fixtureLog = readFileSync(
+        resolve("test", "fixtures", "coverage", "agent-clash-attempt1.log"),
+        "utf8",
+      );
+      let buildSpawns = 0;
+      const fakeRun: ProcessRunner = async (cmd) => {
+        if (cmd === "java") return makeFakeResult({ stderr: 'java version "26.0.2"\n' });
+        buildSpawns++;
+        if (buildSpawns === 1) {
+          return makeFakeResult({ exitCode: 1, stdout: fixtureLog });
+        }
+        return makeFakeResult({
+          exitCode: 1,
+          stdout: "[ERROR] Failed to execute goal jacoco:report: Execution data missing\n",
+        });
+      };
+
+      const ctx = createStageContext("coverage", workdir, defaultArtifactRegistry);
+      const res = await runCoverageStage(ctx, {
+        selectAdapter: () => createJavaCoverageAdapter(fakeRun),
+      });
+
+      assert.equal(buildSpawns, 2, "must never spawn a third attempt");
+      assert.equal(res.status, "degraded");
+      assert.ok(
+        res.reasons[0]!.startsWith(
+          "build-failed: [ERROR] Failed to execute goal jacoco:report: Execution data missing",
+        ),
+        `unexpected first reason: ${res.reasons[0]}`,
+      );
+      assert.ok(
+        res.reasons.some((r) => /Attempt 1 \(inject\)/.test(r) && /agent-clash/.test(r)),
+        `expected attempt 1 reason, got ${JSON.stringify(res.reasons)}`,
+      );
+
+      const env = readArtifact<CoverageRawData>(workdir, "coverage-raw");
+      assert.equal(env.status, "degraded");
+      assert.equal(env.data.build.strategy, "repo-agent");
+      assert.equal(env.data.build.attempts.length, 2);
+      assert.equal(env.data.build.attempts[0]!.outcome, "agent-clash");
+      assert.equal(env.data.build.attempts[1]!.outcome, "build-failed");
+    } finally {
+      rmTree(workdir);
+    }
+  });
+
+  it("before attempt 2, deletes only exec files discovered after attempt 1 and leaves other files untouched", async () => {
+    const workdir = mkdtempSync(join(tmpdir(), "covscout-del-exec-"));
+    const cloneDir = join(workdir, "repo");
+    mkdirSync(cloneDir, { recursive: true });
+    try {
+      writeIntakeFixture(workdir, cloneDir);
+      const keepFile = join(cloneDir, "target", "keep.txt");
+      const otherExec = join(cloneDir, "other.exec");
+      mkdirSync(dirname(keepFile), { recursive: true });
+      writeFileSync(keepFile, "do not delete", "utf8");
+      writeFileSync(otherExec, "not a maven target/jacoco.exec", "utf8");
+
+      const attempt1Exec = join(cloneDir, "target", "jacoco.exec");
+      const attempt1EmptyExec = join(cloneDir, "mod-a", "target", "jacoco.exec");
+      let attempt2ObservedExecDeleted = false;
+      let attempt2ObservedEmptyExecDeleted = false;
+      let attempt2ObservedOthersKept = false;
+      let buildSpawns = 0;
+
+      const fakeRun: ProcessRunner = async (cmd) => {
+        if (cmd === "java") return makeFakeResult({ stderr: 'java version "26.0.2"\n' });
+        buildSpawns++;
+        if (buildSpawns === 1) {
+          mkdirSync(dirname(attempt1Exec), { recursive: true });
+          mkdirSync(dirname(attempt1EmptyExec), { recursive: true });
+          writeFileSync(attempt1Exec, "stale-exec", "utf8");
+          writeFileSync(attempt1EmptyExec, "", "utf8");
+          return makeFakeResult({
+            exitCode: 1,
+            stdout:
+              "Caused by: java.lang.LinkageError: loader 'bootstrap' attempted duplicate class definition for java.lang.$JaCoCo.\n",
+          });
+        }
+        attempt2ObservedExecDeleted = !existsSync(attempt1Exec);
+        attempt2ObservedEmptyExecDeleted = !existsSync(attempt1EmptyExec);
+        attempt2ObservedOthersKept = existsSync(keepFile) && existsSync(otherExec);
+
+        const xmlPath = join(cloneDir, "target", "site", "jacoco", "jacoco.xml");
+        mkdirSync(dirname(xmlPath), { recursive: true });
+        writeFileSync(xmlPath, SAMPLE_JACOCO_XML, "utf8");
+        writeFileSync(attempt1Exec, "fresh-exec", "utf8");
+        return makeFakeResult({ exitCode: 0, stdout: "[INFO] BUILD SUCCESS\n" });
+      };
+
+      const ctx = createStageContext("coverage", workdir, defaultArtifactRegistry);
+      const res = await runCoverageStage(ctx, {
+        selectAdapter: () => createJavaCoverageAdapter(fakeRun),
+      });
+
+      assert.equal(res.status, "ok");
+      assert.equal(attempt2ObservedExecDeleted, true);
+      assert.equal(attempt2ObservedEmptyExecDeleted, true);
+      assert.equal(attempt2ObservedOthersKept, true);
+    } finally {
+      rmTree(workdir);
+    }
+  });
+
+  it("regression #27: excludes zero-byte exec files, filters stack frames from errorExcerpt and logTail (max 15)", async () => {
+    assert.equal(isStackFrameLine("\tat java.base/java.lang.Thread.run(Thread.java:1583)"), true);
+    assert.equal(isStackFrameLine("[ERROR] \tat org.foo.Bar.baz(Bar.java:42)"), true);
+    assert.equal(isStackFrameLine("[ERROR]     at org.foo.Bar.baz(Bar.java:42)"), true);
+    assert.equal(isStackFrameLine("[ERROR] Compilation failed"), false);
+
+    const workdir = mkdtempSync(join(tmpdir(), "covscout-r27-"));
+    const cloneDir = join(workdir, "repo");
+    mkdirSync(cloneDir, { recursive: true });
+    try {
+      writeIntakeFixture(workdir, cloneDir);
+
+      const mavenOutput = [
+        "[INFO] Building demo",
+        ...Array.from({ length: 20 }, (_, i) => [
+          `[ERROR] Real error ${i + 1}`,
+          `[ERROR] \tat com.example.StackFrame.method${i + 1}(StackFrame.java:${i + 1})`,
+          `\tat java.base/java.lang.reflect.Method.invoke(Method.java:${i + 1})`,
+        ]).flat(),
+        "[INFO] Summary line 1",
+        "\tat org.apache.maven.Main.main(Main.java:1)",
+        "[INFO] BUILD FAILURE",
+      ].join("\n");
+
+      const fakeRun: ProcessRunner = async (cmd) => {
+        if (cmd === "java") return makeFakeResult({ stderr: 'java version "26.0.2"\n' });
+        const emptyExec = join(cloneDir, "target", "jacoco.exec");
+        const realExec = join(cloneDir, "sub", "target", "jacoco.exec");
+        mkdirSync(dirname(emptyExec), { recursive: true });
+        mkdirSync(dirname(realExec), { recursive: true });
+        writeFileSync(emptyExec, "", "utf8");
+        writeFileSync(realExec, "valid-exec-bytes", "utf8");
+        return makeFakeResult({ exitCode: 1, stdout: mavenOutput });
+      };
+
+      const ctx = createStageContext("coverage", workdir, defaultArtifactRegistry);
+      const res = await runCoverageStage(ctx, {
+        selectAdapter: () => createJavaCoverageAdapter(fakeRun),
+      });
+
+      assert.equal(res.status, "degraded");
+      const env = readArtifact<CoverageRawData>(workdir, "coverage-raw");
+      assert.equal(env.status, "degraded");
+
+      // Zero-byte target/jacoco.exec excluded; non-empty sub/target/jacoco.exec included.
+      assert.deepEqual(env.data.execFiles, ["sub/target/jacoco.exec"]);
+
+      // errorExcerpt has first 15 non-frame [ERROR] lines only.
+      assert.equal(env.data.build.errorExcerpt.length, 15);
+      assert.equal(env.data.build.errorExcerpt[0], "[ERROR] Real error 1");
+      assert.equal(env.data.build.errorExcerpt[14], "[ERROR] Real error 15");
+      assert.equal(env.data.build.errorExcerpt.some(isStackFrameLine), false);
+
+      // logTail has at most 15 lines and zero stack frames.
+      assert.equal(env.data.build.logTail.length, 15);
+      assert.equal(env.data.build.logTail.some(isStackFrameLine), false);
+      assert.equal(env.data.build.logTail[env.data.build.logTail.length - 1], "[INFO] BUILD FAILURE");
+
+      // First reason names classification + first error line.
+      assert.ok(
+        res.reasons[0]!.startsWith("build-failed: [ERROR] Real error 1"),
+        `unexpected first reason: ${res.reasons[0]}`,
+      );
+    } finally {
+      rmTree(workdir);
+    }
+  });
+
+  it("captures forkDump (max 20 lines from newest dump/dumpstream) only when forked VM terminated", async () => {
+    // 1. Forked VM terminated + dump files exist -> captures first 20 lines of newest dump
+    {
+      const workdir = mkdtempSync(join(tmpdir(), "covscout-forkdump-yes-"));
+      const cloneDir = join(workdir, "repo");
+      mkdirSync(cloneDir, { recursive: true });
+      try {
+        writeIntakeFixture(workdir, cloneDir);
+        const oldDump = join(cloneDir, "target", "surefire-reports", "2026-01-01.dump");
+        const newDump = join(
+          cloneDir,
+          "mod-b",
+          "target",
+          "surefire-reports",
+          "2026-01-02.dumpstream",
+        );
+        mkdirSync(dirname(oldDump), { recursive: true });
+        mkdirSync(dirname(newDump), { recursive: true });
+        writeFileSync(oldDump, "old dump line 1\n", "utf8");
+        const oldTime = new Date(Date.now() - 60_000);
+        utimesSync(oldDump, oldTime, oldTime);
+        const newDumpLines = Array.from({ length: 30 }, (_, i) => `new dump line ${i + 1}`).join(
+          "\n",
+        );
+        writeFileSync(newDump, newDumpLines + "\n", "utf8");
+
+        const fakeRun: ProcessRunner = async (cmd) => {
+          if (cmd === "java") return makeFakeResult({ stderr: 'java version "26.0.2"\n' });
+          return makeFakeResult({
+            exitCode: 1,
+            stdout:
+              "[ERROR] The forked VM terminated without properly saying goodbye. VM crash or System.exit called?\n",
+          });
+        };
+
+        const ctx = createStageContext("coverage", workdir, defaultArtifactRegistry);
+        const res = await runCoverageStage(ctx, {
+          selectAdapter: () => createJavaCoverageAdapter(fakeRun),
+        });
+        assert.equal(res.status, "degraded");
+        assert.ok(res.reasons[0]!.startsWith("fork-crash: [ERROR] The forked VM terminated"));
+
+        const env = readArtifact<CoverageRawData>(workdir, "coverage-raw");
+        assert.equal(env.status, "degraded");
+        assert.equal(env.data.build.attempts[0]!.outcome, "fork-crash");
+        assert.ok(env.data.build.forkDump !== null);
+        assert.equal(env.data.build.forkDump.length, 20);
+        assert.equal(env.data.build.forkDump[0], "new dump line 1");
+        assert.equal(env.data.build.forkDump[19], "new dump line 20");
+      } finally {
+        rmTree(workdir);
+      }
+    }
+
+    // 2. Output does NOT mention forked VM terminating -> forkDump is null even if dump file exists
+    {
+      const workdir = mkdtempSync(join(tmpdir(), "covscout-forkdump-no-"));
+      const cloneDir = join(workdir, "repo");
+      mkdirSync(cloneDir, { recursive: true });
+      try {
+        writeIntakeFixture(workdir, cloneDir);
+        const dump = join(cloneDir, "target", "surefire-reports", "stale.dump");
+        mkdirSync(dirname(dump), { recursive: true });
+        writeFileSync(dump, "stale dump\n", "utf8");
+
+        const fakeRun: ProcessRunner = async (cmd) => {
+          if (cmd === "java") return makeFakeResult({ stderr: 'java version "26.0.2"\n' });
+          return makeFakeResult({ exitCode: 1, stdout: "[ERROR] Regular compile failure\n" });
+        };
+
+        const ctx = createStageContext("coverage", workdir, defaultArtifactRegistry);
+        await runCoverageStage(ctx, {
+          selectAdapter: () => createJavaCoverageAdapter(fakeRun),
+        });
+
+        const env = readArtifact<CoverageRawData>(workdir, "coverage-raw");
+        assert.equal(env.status, "degraded");
+        assert.equal(env.data.build.forkDump, null);
+      } finally {
+        rmTree(workdir);
+      }
+    }
+  });
+
+  it("extracts Gradle errorExcerpt from '* What went wrong:' section and populates first reason", async () => {
+    const gradleFailure = [
+      "> Task :compileJava FAILED",
+      "",
+      "FAILURE: Build failed with an exception.",
+      "",
+      "* What went wrong:",
+      "Execution failed for task ':compileJava'.",
+      "> Compilation failed; see the compiler error output for details.",
+      "    at org.gradle.api.tasks.compile.JavaCompile.performCompilation(JavaCompile.java:100)",
+      "",
+      "* Try:",
+      "> Run with --stacktrace option to get the stack trace.",
+      "",
+      "BUILD FAILED in 2s",
+    ].join("\n");
+
+    assert.deepEqual(extractErrorExcerpt("gradle", gradleFailure), [
+      "Execution failed for task ':compileJava'.",
+      "> Compilation failed; see the compiler error output for details.",
+    ]);
+    assert.equal(extractLogTail(gradleFailure).some(isStackFrameLine), false);
+
+    const workdir = mkdtempSync(join(tmpdir(), "covscout-gradle-err-"));
+    const cloneDir = join(workdir, "repo");
+    mkdirSync(cloneDir, { recursive: true });
+    try {
+      writeIntakeFixture(workdir, cloneDir, { kind: "gradle" });
+      const fakeRun: ProcessRunner = async (cmd) => {
+        if (cmd === "java") return makeFakeResult({ stderr: 'openjdk version "21.0.5"\n' });
+        return makeFakeResult({ exitCode: 1, stderr: gradleFailure });
+      };
+
+      const ctx = createStageContext("coverage", workdir, defaultArtifactRegistry);
+      const res = await runCoverageStage(ctx, {
+        selectAdapter: () => createJavaCoverageAdapter(fakeRun),
+      });
+      assert.equal(res.status, "degraded");
+      assert.ok(
+        res.reasons[0]!.startsWith("build-failed: Execution failed for task ':compileJava'."),
+        `unexpected first reason: ${res.reasons[0]}`,
+      );
+
+      const env = readArtifact<CoverageRawData>(workdir, "coverage-raw");
+      assert.equal(env.status, "degraded");
+      assert.deepEqual(env.data.build.errorExcerpt, [
+        "Execution failed for task ':compileJava'.",
+        "> Compilation failed; see the compiler error output for details.",
+      ]);
+    } finally {
+      rmTree(workdir);
+    }
+  });
+
+  it("regression #28: shares --build-timeout across attempts (50s/60s skips retry; 20s/60s gives attempt 2 exact 40s timeout)", async () => {
+    const fixtureLog = readFileSync(
+      resolve("test", "fixtures", "coverage", "agent-clash-attempt1.log"),
+      "utf8",
+    );
+
+    // Case 1: attempt 1 uses 50s of a 60s budget -> no retry, degraded, reason says budget ran out
+    {
+      const workdir = mkdtempSync(join(tmpdir(), "covscout-r28-exhausted-"));
+      const cloneDir = join(workdir, "repo");
+      mkdirSync(cloneDir, { recursive: true });
+      try {
+        writeIntakeFixture(workdir, cloneDir, { buildTimeoutMinutes: 1 });
+        let nowMs = 1_000_000;
+        const observedTimeouts: Array<number | undefined> = [];
+
+        const fakeRun: ProcessRunner = async (cmd, _args, opts) => {
+          if (cmd === "java") return makeFakeResult({ stderr: 'java version "26.0.2"\n' });
+          observedTimeouts.push(opts?.timeoutMs);
+          nowMs += 50_000;
+          return makeFakeResult({ exitCode: 1, durationMs: 50_000, stdout: fixtureLog });
+        };
+
+        const ctx = createStageContext("coverage", workdir, defaultArtifactRegistry);
+        const res = await runCoverageStage(ctx, {
+          selectAdapter: () => createJavaCoverageAdapter(fakeRun, () => nowMs),
+        });
+
+        assert.deepEqual(observedTimeouts, [60_000]);
+        assert.equal(res.status, "degraded");
+        assert.ok(
+          res.reasons[0]!.startsWith("agent-clash: "),
+          `expected agent-clash classification first, got ${JSON.stringify(res.reasons)}`,
+        );
+        assert.ok(
+          res.reasons.some((r) => /budget ran out/i.test(r)),
+          `expected reason saying budget ran out, got ${JSON.stringify(res.reasons)}`,
+        );
+
+        const env = readArtifact<CoverageRawData>(workdir, "coverage-raw");
+        assert.equal(env.status, "degraded");
+        assert.equal(env.data.mode, "unavailable");
+        assert.equal(env.data.build.strategy, "inject");
+        assert.equal(env.data.build.attempts.length, 1);
+        assert.equal(env.data.build.attempts[0]!.outcome, "agent-clash");
+      } finally {
+        rmTree(workdir);
+      }
+    }
+
+    // Case 2: attempt 1 uses 20s of a 60s budget -> attempt 2 receives exact 40_000ms timeout
+    {
+      const workdir = mkdtempSync(join(tmpdir(), "covscout-r28-remaining-"));
+      const cloneDir = join(workdir, "repo");
+      mkdirSync(cloneDir, { recursive: true });
+      try {
+        writeIntakeFixture(workdir, cloneDir, { buildTimeoutMinutes: 1 });
+        let nowMs = 2_000_000;
+        const observedTimeouts: Array<number | undefined> = [];
+
+        const fakeRun: ProcessRunner = async (cmd, _args, opts) => {
+          if (cmd === "java") return makeFakeResult({ stderr: 'java version "26.0.2"\n' });
+          observedTimeouts.push(opts?.timeoutMs);
+          if (observedTimeouts.length === 1) {
+            nowMs += 20_000;
+            return makeFakeResult({ exitCode: 1, durationMs: 20_000, stdout: fixtureLog });
+          }
+          nowMs += 5_000;
+          const xmlPath = join(cloneDir, "target", "site", "jacoco", "jacoco.xml");
+          const execPath = join(cloneDir, "target", "jacoco.exec");
+          mkdirSync(dirname(xmlPath), { recursive: true });
+          writeFileSync(xmlPath, SAMPLE_JACOCO_XML, "utf8");
+          writeFileSync(execPath, "exec-bytes", "utf8");
+          return makeFakeResult({ exitCode: 0, durationMs: 5_000, stdout: "[INFO] BUILD SUCCESS\n" });
+        };
+
+        const ctx = createStageContext("coverage", workdir, defaultArtifactRegistry);
+        const res = await runCoverageStage(ctx, {
+          selectAdapter: () => createJavaCoverageAdapter(fakeRun, () => nowMs),
+        });
+
+        assert.deepEqual(observedTimeouts, [60_000, 40_000]);
+        assert.equal(res.status, "ok");
+        assert.deepEqual(res.reasons, []);
+
+        const env = readArtifact<CoverageRawData>(workdir, "coverage-raw");
+        assert.equal(env.status, "ok");
+        assert.equal(env.data.build.strategy, "repo-agent");
+        assert.equal(env.data.build.attempts.length, 2);
+        assert.equal(env.data.build.attempts[0]!.outcome, "agent-clash");
+        assert.equal(env.data.build.attempts[1]!.outcome, "ok");
+      } finally {
+        rmTree(workdir);
+      }
     }
   });
 });

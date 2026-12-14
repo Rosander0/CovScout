@@ -1,6 +1,12 @@
-# AGENTS.md — covscout v2 (rebuild) — spec revision 2.4
+# AGENTS.md — covscout v2 (rebuild) — spec revision 2.7
 
 This file is the spec and the rulebook. Read it fully before every task. If a task conflicts with this file, stop and flag the conflict. Do not resolve it silently.
+
+Revision 2.7: `--build-timeout` is a total budget across coverage attempts (regression 28).
+
+Revision 2.6 (from a real failure on commons-codec): coverage strategy and retry when the repository already configures its own JaCoCo agent, failure artifacts must carry the real cause, zero-byte outputs are not outputs, Task 3.1, regressions 26 and 27.
+
+Revision 2.5: stub generation defined in full (new 5.6: output outside the clone, scaffolding-only content, naming, style, caps, JUnit 5 detection, counts from disk), `MAX_STUB_METHODS_PER_CLASS` added, regressions 24 and 25 added.
 
 Revision 2.4: `rank` also reads `intake` (it needs `options.top`), rank semantics defined in full (5.5: scored-only ranking, one selected unit per source file, deterministic ties, inputs must agree), regression 23 added.
 
@@ -36,7 +42,7 @@ This is a rebuild. The previous implementation is reference only. Its tests are 
 - Default build timeout: **15 minutes**, overridable with `--build-timeout <minutes>`.
 - `--history` appends to `HISTORY.md`, capped at **20 entries**.
 - On Windows, `mvn.cmd` / `gradlew.bat` need a shell wrapper to spawn. Timeouts must kill the **whole process tree** (`taskkill /pid <pid> /t /f`), not only the wrapper.
-- **Single source of truth for constants** in `src/config/`: `CHURN_MAX_COMMITS`, `CHURN_MAX_MONTHS`, `DEFAULT_TOP`, `DEFAULT_BUILD_TIMEOUT_MINUTES`, `JACOCO_VERSION`, and the process limits in section 8. No other file may hardcode these values. The CLI and every stage import them.
+- **Single source of truth for constants** in `src/config/`: `CHURN_MAX_COMMITS`, `CHURN_MAX_MONTHS`, `DEFAULT_TOP`, `DEFAULT_BUILD_TIMEOUT_MINUTES`, `MAX_STUB_METHODS_PER_CLASS` (10), `JACOCO_VERSION`, and the process limits in section 8. No other file may hardcode these values. The CLI and every stage import them.
 - **JaCoCo version is pinned** in one constant, `JACOCO_VERSION`. Current value: `0.8.15` (the first release that officially supports Java 26). The pinned version must support the class-file version of the target project's JDK. If JaCoCo fails with an unsupported class-file error, report it as a clear degraded or unknown reason that names the JDK and the JaCoCo version. Never produce a silent empty report.
 - The temp clone is deleted on success **and** on failure, but only if this run created it (section 4). A failed cleanup is reported, never swallowed.
 
@@ -82,6 +88,16 @@ Rules:
 - `ok`: complete result, no reasons.
 - `coverage`: `mode: "jacoco"` requires a non-empty `reports[]`; `mode: "unavailable"` requires an empty one. A build failure, timeout, missing output, truncated output or JaCoCo/JDK mismatch is `degraded` with `mode: "unavailable"` (or `"jacoco"` if some reports exist), never `failed`.
 - `units`: with `coverage-raw` in `unavailable` mode, the artifact is `degraded` with zero units. Any entry in `excluded` makes it `degraded`. Downstream stages must handle zero units without crashing, and the report must state why no analysis was possible.
+
+### Coverage strategy (Java adapter)
+
+- **Strategy 1, `inject`.** Run the pinned JaCoCo `prepare-agent`, `test`, then the pinned `report` (section 3). This is the default.
+- **Agent clash.** Many repositories already bind their own JaCoCo `prepare-agent` (often at a different version, e.g. through a parent POM). Both agents then end up on the test JVM's command line and the forked JVM dies at startup (observed: `LinkageError ... duplicate class definition for java.lang.$JaCoCo`). A failed attempt 1 is an **agent clash** when the build output contains that error, or the forked JVM's command line shows two or more distinct `org.jacoco.agent` `-javaagent` entries.
+- **Strategy 2, `repo-agent`.** On an agent clash (Maven only), retry **once**: delete the exec files that attempt 1 itself produced, then run `test` followed by the pinned `report`, with no `prepare-agent` of our own. The repository's own agent produces the exec file. No third attempt, ever.
+- **Visible, not degraded.** The strategy used and every attempt are recorded in the artifact (`build.strategy`, `build.attempts[]`, one log file per attempt). Using strategy 2 is a designed behavior, so it does not make the artifact `degraded`. If both attempts fail, the artifact is `degraded` and the reasons describe both.
+- **Failures carry the real cause.** A non-ok coverage artifact contains `build.errorExcerpt` (the first 15 `[ERROR]` lines that are not stack frames; for Gradle, the lines after `* What went wrong:`), `build.forkDump` (the first 20 lines of the newest surefire `*.dump*` file when the forked JVM died, else null), and a `logTail` limited to the last 15 lines that are not stack frames. The first reason names the classification (`agent-clash`, `fork-crash`, `unsupported-class-file`, `no-data`, `build-failed`, `timeout`) and the first error line. A bare "build failed with exit code N" is never acceptable.
+- **Time budget.** `--build-timeout` is the total budget for all coverage attempts together, not per attempt. Attempt 2 receives only the time remaining after attempt 1. If less than 10 seconds remain, the retry is skipped and the artifact is `degraded` with a reason that says the budget ran out. The timeout still kills the whole process tree.
+- **Outputs must exist.** `execFiles` and `reports` list only files that exist and are non-empty. A zero-byte exec file is not an output.
 
 ## 5. Data model
 
@@ -161,6 +177,19 @@ TestableUnit {
 - Rank prints a NOTE (also stored in `notes`) for every skip, replacement and fallback.
 - `sourceFile` used for the one-per-file rule is read from `units.json`, its owner. Everything else is joined on `unit.id`.
 
+### 5.6 Stubs
+
+- Stubs are scaffolding, not tests. They are generated only for units in `rank.selected` with `kind: "eligible"`. Fallback units get no stub and appear in the report as gaps.
+- **Output location.** Stub files are written under `<workdir>/stubs/`, never into the clone (the clone is deleted at the end of a run). The layout mirrors the unit's `sourceFile` with the `src/main/java` segment replaced by `src/test/java` (multi-module prefixes are kept). If the path has no `src/main/java` segment, the stub goes under `<workdir>/stubs/unmapped/<package path>/` and the stage is `degraded`.
+- **Ownership.** The stage owns `<workdir>/stubs/`. On a rerun it deletes only the files listed in its own previous `stubs.json` before writing. If the directory contains anything else, the stage is `failed` and touches nothing. It never writes outside `<workdir>/stubs/`: every resolved path is verified to be inside it.
+- **Content.** One test class per unit, in the unit's own package (`unit.packageName`, never re-derived; `null` means no package statement), JUnit 5 (Jupiter) only. One `@Test` plus `@Disabled("covscout stub: implement and verify")` method per stubbable method, each containing the literal marker `// TODO(covscout): verify expected behavior` and a comment naming the target (owner class, method, decoded parameter and return types, declared line). Stubs contain no calls to the target and no assertions, because JaCoCo does not report visibility or whether a method is static. Output is deterministic (no timestamps), uses LF line endings, and must compile. Any text interpolated into comments or identifiers is sanitized (no `*/`, only valid Java identifiers).
+- **Naming.** Class name `<TopLevelSimpleName>Covscout<Suffix>`, where `<Suffix>` is the repository's dominant test suffix (`Test` by default; `Tests` or `IT` when the existing test files use it). Overloaded methods get a parameter-type suffix, and remaining collisions get a numeric suffix. File names are compared case-insensitively. A collision between units is resolved with a numeric suffix in rank order. Nothing is ever overwritten silently.
+- **Style.** Only indentation (tabs, or the dominant number of spaces) and the test-class suffix adapt to the repository, detected from a bounded scan of its existing test sources (skip `.git`, `target`, `build`, `node_modules`; at most 2000 files). Assertion style does not apply because stubs have no assertions.
+- **Caps.** At most `MAX_STUB_METHODS_PER_CLASS` methods per stub class, chosen by most missed lines, then method name. The number omitted is recorded per stub. The cap is a designed limit, not a degradation.
+- **JUnit 5 check.** The same scan records how many test files import `org.junit.jupiter`, and how many import JUnit 4 or TestNG. If test files exist but none use Jupiter, the stage is `degraded` (the stubs may not compile).
+- **Counts come from disk.** `stats.filesWritten`, `stats.methodsWritten` and the `written` list are built from files that were actually written and verified to exist, never from the plan.
+- **Status.** `ok`: every selected eligible unit got a stub and Jupiter was detected. `degraded`: a selected eligible unit produced no stub (with a reason in `skipped`), the `unmapped` layout was used, Jupiter was not detected, or no eligible unit was selected at all. `failed`: an input artifact is missing or failed, the stubs directory contains files the stage does not own, or files cannot be written.
+
 ## 6. Language adapter seams
 
 Exactly three things are language-specific. Everything else is language-blind.
@@ -229,6 +258,11 @@ All spawning of external processes (git, mvn, gradle) goes through **one module*
   21. churn window measured from the wall clock instead of the HEAD commit date (old fixture commits all counting 0)
   22. churn miscounting files with spaces, quotes or non-ASCII characters in their paths
   23. a unit missing from churn silently defaulting to 0 commits (inputs must agree or rank fails)
+  24. generated stub that does not compile (invalid identifier, comment-closing sequence in interpolated text, wrong package)
+  25. a stub written outside the stubs directory (path traversal through unit names or paths)
+  26. the repository's own JaCoCo agent plus ours on the test JVM (fork crash) must trigger the single retry with strategy `repo-agent`
+  27. a zero-byte exec file counted as output, and failure artifacts that hide the real error behind stack frames
+  28. the coverage retry doubling the user's `--build-timeout` (the budget must be shared across attempts)
 - All tests green before a task is reported complete.
 
 ## 10. Process rules for the agent
@@ -251,6 +285,7 @@ All spawning of external processes (git, mvn, gradle) goes through **one module*
 - **Task 2** (built): `intake` stage.
 - **Task 2.1**: intake hardening. Refuse an existing `<workdir>/repo`; explicit timeouts and `GIT_TERMINAL_PROMPT=0` on every git call (extend `runProcess` minimally to accept `env` if it does not); `--` before user-supplied positionals; defaults imported from `src/config/`; full-run cleanup also when intake fails after cloning, only for a clone this run created; output-cap support in `runProcess`.
 - **Task 3**: `coverage` stage (Java adapter: Maven/Gradle, JaCoCo at the pinned version). On failure it reports `mode: "unavailable"` and never invents coverage.
+- **Task 3.1**: coverage hardening: agent-clash detection and the single `repo-agent` retry, `errorExcerpt` / `forkDump` / filtered `logTail`, existing non-empty outputs only, one log per attempt.
 - **Task 4**: `units` stage (Java adapter: JaCoCo XML parsing, folding, source resolution, `unit.id`, coverage, `stubEligible`). If coverage is `unavailable`, the artifact is `degraded` with zero units and a reason. The source-scan fallback is not part of this task.
 - **Task 5**: `churn` stage.
 - **Task 6**: `rank` stage.

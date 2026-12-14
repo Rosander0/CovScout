@@ -81,7 +81,7 @@ class CalculatorTest {
 }
 `;
 
-function makeMavenPom(extraSurefireConfig = ""): string {
+function makeMavenPom(extraSurefireConfig = "", extraPlugins = ""): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -114,6 +114,7 @@ function makeMavenPom(extraSurefireConfig = ""): string {
         <version>3.5.3</version>
         ${extraSurefireConfig}
       </plugin>
+      ${extraPlugins}
     </plugins>
   </build>
 </project>
@@ -158,6 +159,8 @@ describe("coverage stage integration (COVSCOUT_INTEGRATION=1)", () => {
       const covEnv = readArtifact<CoverageRawData>(workdir, "coverage-raw");
       assert.equal(covEnv.status, "ok");
       assert.equal(covEnv.data.mode, "jacoco");
+      assert.equal(covEnv.data.build.strategy, "inject");
+      assert.equal(covEnv.data.build.attempts.length, 1);
       assert.ok(covEnv.data.reports.length >= 1);
 
       const firstReport = covEnv.data.reports[0]!;
@@ -256,10 +259,110 @@ describe("coverage stage integration (COVSCOUT_INTEGRATION=1)", () => {
       const covEnv = readArtifact<CoverageRawData>(workdir, "coverage-raw");
       assert.equal(covEnv.status, "ok");
       assert.equal(covEnv.data.mode, "jacoco");
+      assert.equal(covEnv.data.build.strategy, "inject");
+      assert.equal(covEnv.data.build.attempts.length, 1);
       assert.ok(covEnv.data.reports.length >= 1);
     } finally {
       rmTree(repo);
       rmTree(workdir);
     }
+  });
+
+  it("Maven fixture with own jacoco-maven-plugin 0.8.16 prepare-agent: retries with repo-agent and succeeds", async (t) => {
+    const label = "Maven repo-agent retry integration";
+    if (!INTEGRATION_ENABLED) {
+      skipExplicitly(t, label, "COVSCOUT_INTEGRATION is not set to 1");
+      return;
+    }
+    const mvnCmd = process.platform === "win32" ? "mvn.cmd" : "mvn";
+    if (!(await isToolInstalled(mvnCmd, ["-version"]))) {
+      skipExplicitly(t, label, `${mvnCmd} is not installed`);
+      return;
+    }
+
+    const repoJacocoPlugin = `
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <version>0.8.16</version>
+        <executions>
+          <execution>
+            <id>prepare-agent</id>
+            <goals>
+              <goal>prepare-agent</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>`;
+
+    const repo = await createGitRepo({
+      "pom.xml": makeMavenPom("", repoJacocoPlugin),
+      "src/main/java/com/example/Calculator.java": CALCULATOR_JAVA,
+      "src/test/java/com/example/CalculatorTest.java": CALCULATOR_TEST_JAVA,
+    });
+    const workdir = mkdtempSync(join(tmpdir(), "covscout-int-repo-agent-"));
+
+    try {
+      const intakeCtx = createStageContext("intake", workdir, defaultArtifactRegistry, {
+        repoInput: repo,
+        options: { top: 5, buildTimeoutMinutes: 5, history: false },
+      });
+      const intakeRes = await runIntakeStage(intakeCtx);
+      assert.equal(intakeRes.status, "ok");
+
+      const covCtx = createStageContext("coverage", workdir, defaultArtifactRegistry);
+      const covRes = await runCoverageStage(covCtx);
+      assert.equal(
+        covRes.status,
+        "ok",
+        `expected ok coverage via repo-agent retry, got reasons=${JSON.stringify(covRes.reasons)}`,
+      );
+
+      const intakeEnv = readArtifact<IntakeData>(workdir, "intake");
+      assert.equal(intakeEnv.status, "ok");
+
+      const covEnv = readArtifact<CoverageRawData>(workdir, "coverage-raw");
+      assert.equal(covEnv.status, "ok");
+      assert.equal(covEnv.data.mode, "jacoco");
+      assert.equal(covEnv.data.build.strategy, "repo-agent");
+      assert.equal(covEnv.data.build.attempts.length, 2);
+      assert.equal(covEnv.data.build.attempts[0]!.outcome, "agent-clash");
+      assert.equal(covEnv.data.build.attempts[1]!.outcome, "ok");
+      assert.ok(covEnv.data.reports.length >= 1);
+
+      const xmlAbsPath = join(intakeEnv.data.repo.localPath, covEnv.data.reports[0]!.path);
+      assert.equal(existsSync(xmlAbsPath), true);
+      assert.ok(readFileSync(xmlAbsPath, "utf8").includes("com/example/Calculator"));
+    } finally {
+      rmTree(repo);
+      rmTree(workdir);
+    }
+  });
+
+  it("gated smoke test (COVSCOUT_REAL_WORKDIR): runs coverage on real workdir and prints strategy, attempts, and status", async (t) => {
+    const realWorkdir = process.env["COVSCOUT_REAL_WORKDIR"];
+    if (!realWorkdir) {
+      skipExplicitly(t, "real workdir coverage smoke test", "COVSCOUT_REAL_WORKDIR is not set");
+      return;
+    }
+
+    const covCtx = createStageContext("coverage", realWorkdir, defaultArtifactRegistry);
+    const res = await runCoverageStage(covCtx);
+    assert.notEqual(
+      res.status,
+      "failed",
+      `coverage failed on real workdir: ${JSON.stringify(res.reasons)}`,
+    );
+
+    const covEnv = readArtifact<CoverageRawData>(realWorkdir, "coverage-raw");
+    assert.notEqual(covEnv.status, "failed");
+    if (covEnv.status === "failed") assert.fail("unreachable");
+
+    const attemptSummary = covEnv.data.build.attempts
+      .map((a, i) => `#${i + 1}(${a.strategy}:${a.outcome})`)
+      .join(", ");
+    console.log(
+      `REAL COVERAGE SMOKE: status=${covEnv.status} strategy=${covEnv.data.build.strategy} attempts=[${attemptSummary}] reports=${covEnv.data.reports.length}`,
+    );
   });
 });

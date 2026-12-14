@@ -62,7 +62,7 @@ export async function runCoverageStage(
     return fail(`Cannot run coverage: ${detail}`);
   }
 
-  const logPath = resolve(ctx.workdir, "logs", "coverage-build.log");
+  const logPath = resolve(ctx.workdir, "logs", "coverage-build-1.log");
   const out = await adapter.run({
     workdir: ctx.workdir,
     intake,

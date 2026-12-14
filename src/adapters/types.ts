@@ -39,6 +39,35 @@ export const CoverageReportEntrySchema = z.object({
 
 export type CoverageReportEntry = z.infer<typeof CoverageReportEntrySchema>;
 
+export const COVERAGE_STRATEGIES = ["inject", "repo-agent"] as const;
+export const CoverageStrategySchema = z.enum(COVERAGE_STRATEGIES);
+export type CoverageStrategy = z.infer<typeof CoverageStrategySchema>;
+
+export const COVERAGE_ATTEMPT_OUTCOMES = [
+  "ok",
+  "agent-clash",
+  "fork-crash",
+  "unsupported-class-file",
+  "no-data",
+  "build-failed",
+  "timeout",
+] as const;
+export const CoverageAttemptOutcomeSchema = z.enum(COVERAGE_ATTEMPT_OUTCOMES);
+export type CoverageAttemptOutcome = z.infer<typeof CoverageAttemptOutcomeSchema>;
+
+export const CoverageAttemptSchema = z.object({
+  strategy: CoverageStrategySchema,
+  argv: z.array(z.string().min(1)).min(1),
+  exitCode: z.number().int().nullable(),
+  timedOut: z.boolean(),
+  durationMs: z.number().min(0),
+  truncated: z.boolean(),
+  logPath: z.string().min(1),
+  outcome: CoverageAttemptOutcomeSchema,
+});
+
+export type CoverageAttempt = z.infer<typeof CoverageAttemptSchema>;
+
 export const CoverageRawDataSchema = z
   .object({
     mode: z.enum(["jacoco", "unavailable"]),
@@ -51,13 +80,17 @@ export const CoverageRawDataSchema = z
     }),
     build: z.object({
       kind: z.enum(["maven", "gradle"]),
+      strategy: CoverageStrategySchema,
       argv: z.array(z.string().min(1)).min(1),
       exitCode: z.number().int().nullable(),
       timedOut: z.boolean(),
       durationMs: z.number().min(0),
       truncated: z.boolean(),
       logPath: z.string().min(1),
-      logTail: z.array(z.string()),
+      errorExcerpt: z.array(z.string()).max(15),
+      forkDump: z.array(z.string()).max(20).nullable(),
+      logTail: z.array(z.string()).max(15),
+      attempts: z.array(CoverageAttemptSchema).min(1).max(2),
     }),
     reports: z.array(CoverageReportEntrySchema),
     execFiles: z.array(RepoRelativePathSchema),
@@ -76,6 +109,59 @@ export const CoverageRawDataSchema = z
         path: ["reports"],
         message: 'mode "unavailable" requires an empty reports array',
       });
+    }
+
+    const lastAttempt = val.build.attempts[val.build.attempts.length - 1];
+    if (lastAttempt !== undefined) {
+      if (val.build.strategy !== lastAttempt.strategy) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["build", "strategy"],
+          message: `build.strategy ("${val.build.strategy}") must match final attempt strategy ("${lastAttempt.strategy}")`,
+        });
+      }
+      if (val.build.logPath !== lastAttempt.logPath) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["build", "logPath"],
+          message: "build.logPath must match final attempt logPath",
+        });
+      }
+      if (val.build.exitCode !== lastAttempt.exitCode) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["build", "exitCode"],
+          message: "build.exitCode must match final attempt exitCode",
+        });
+      }
+      if (val.build.timedOut !== lastAttempt.timedOut) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["build", "timedOut"],
+          message: "build.timedOut must match final attempt timedOut",
+        });
+      }
+      if (val.build.truncated !== lastAttempt.truncated) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["build", "truncated"],
+          message: "build.truncated must match final attempt truncated",
+        });
+      }
+      if (lastAttempt.outcome === "ok" && val.build.errorExcerpt.length > 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["build", "errorExcerpt"],
+          message: 'build.errorExcerpt must be empty when final attempt outcome is "ok"',
+        });
+      }
+      if (lastAttempt.outcome !== "ok" && val.build.errorExcerpt.length === 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["build", "errorExcerpt"],
+          message: `build.errorExcerpt must be non-empty when final attempt outcome is "${lastAttempt.outcome}"`,
+        });
+      }
     }
   });
 

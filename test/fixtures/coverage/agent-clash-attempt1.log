@@ -1,0 +1,15 @@
+[INFO] Scanning for projects...
+[INFO] --- surefire:3.5.3:test (default-test) @ commons-codec ---
+[ERROR] There was an error in the forked process
+Exception in thread "main" java.lang.reflect.InvocationTargetException
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:118)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+Caused by: java.lang.LinkageError: loader 'bootstrap' attempted duplicate class definition for java.lang.$JaCoCo. (java.lang.$JaCoCo is in module java.base of loader 'bootstrap')
+	at java.base/java.lang.ClassLoader.defineClass1(Native Method)
+	at java.base/java.lang.ClassLoader.defineClass(ClassLoader.java:962)
+[ERROR] Command was cmd.exe /X /C ""C:\Program Files\Java\jdk-26.0.2\bin\java" -javaagent:C:\\Users\\Vraj\\.m2\\repository\\org\\jacoco\\org.jacoco.agent\\0.8.16\\org.jacoco.agent-0.8.16-runtime.jar=destfile=C:\\x\\target\\jacoco.exec -javaagent:C:\\Users\\Vraj\\.m2\\repository\\org\\jacoco\\org.jacoco.agent\\0.8.15\\org.jacoco.agent-0.8.15-runtime.jar=destfile=C:\\x\\target\\jacoco.exec -jar C:\\x\\target\\surefire\\surefirebooter.jar"
+[ERROR] The forked VM terminated without properly saying goodbye. VM crash or System.exit called?
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.3:test (default-test) on project commons-codec: There are test failures.
+[ERROR] 	at org.apache.maven.lifecycle.internal.MojoExecutor.execute(MojoExecutor.java:215)
+[ERROR] -> [Help 1]
+[INFO] BUILD FAILURE
