@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "stage": "churn",
+  "status": "ok",
+  "reasons": [],
+  "data": {
+    "window": {
+      "months": 6,
+      "maxCommits": 100,
+      "headCommit": "0123456789abcdef0123456789abcdef01234567",
+      "headCommitDate": "2024-06-01T00:00:00.000Z",
+      "cutoff": "2023-12-01T00:00:00.000Z"
+    },
+    "history": {
+      "shallow": false,
+      "commitsInClone": 12,
+      "earliestCommitDate": "2024-01-01T00:00:00.000Z",
+      "cappedByCommitLimit": false,
+      "effectiveSince": "2024-01-01T00:00:00.000Z"
+    },
+    "commitsInWindow": 12,
+    "perUnit": [
+      { "id": "java:src/main/java/g/U01.java#g.U01_IneligTop", "commitCount": 9 },
+      { "id": "java:src/main/java/g/Shared.java#g.U02_EligHigh", "commitCount": 7 },
+      { "id": "java:src/main/java/g/Shared.java#g.U03_SameFileDup", "commitCount": 7 },
+      { "id": "java:src/main/java/g/Shared2.java#g.U04_IneligSameFile", "commitCount": 3 },
+      { "id": "java:src/main/java/g/Shared2.java#g.U05_EligSameFile", "commitCount": 3 },
+      { "id": "java:src/main/java/g/U06.java#g.U06_EligMid", "commitCount": 4 },
+      { "id": "java:src/main/java/g/U07.java#g.U07_EligLow", "commitCount": 3 },
+      { "id": "java:src/main/java/g/U08.java#g.U08_IneligExtra", "commitCount": 1 },
+      { "id": "java:src/main/java/g/U09.java#g.U09_ZeroCov", "commitCount": 12 },
+      { "id": "java:src/main/java/g/U10.java#g.U10_ZeroChurn", "commitCount": 0 },
+      { "id": "java:src/main/java/g/U11.java#g.U11_Unmeasured", "commitCount": 50 },
+      { "id": "java:src/main/java/g/U12.java#g.U12_Unknown", "commitCount": 80 }
+    ]
+  }
+}

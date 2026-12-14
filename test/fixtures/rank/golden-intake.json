@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "stage": "intake",
+  "status": "ok",
+  "reasons": [],
+  "data": {
+    "repo": {
+      "input": "/golden/repo",
+      "source": "path",
+      "localPath": "/golden/repo",
+      "headCommit": "0123456789abcdef0123456789abcdef01234567",
+      "commitCount": 12
+    },
+    "options": {
+      "top": 5,
+      "buildTimeoutMinutes": 15,
+      "history": false
+    },
+    "language": "java",
+    "buildSystem": {
+      "kind": "maven",
+      "tool": "system",
+      "command": "mvn"
+    }
+  }
+}

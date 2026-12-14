@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "stage": "rank",
+  "status": "degraded",
+  "reasons": [
+    "Fallback selection used: 1 stub-ineligible unit(s) selected to fill top 5"
+  ],
+  "data": {
+    "top": 5,
+    "selected": [
+      {
+        "id": "java:src/main/java/g/U01.java#g.U01_IneligTop",
+        "rank": 1,
+        "score": 2.302585093,
+        "kind": "fallback"
+      },
+      {
+        "id": "java:src/main/java/g/Shared.java#g.U02_EligHigh",
+        "rank": 2,
+        "score": 1.663553233,
+        "kind": "eligible"
+      },
+      {
+        "id": "java:src/main/java/g/U06.java#g.U06_EligMid",
+        "rank": 3,
+        "score": 0.804718956,
+        "kind": "eligible"
+      },
+      {
+        "id": "java:src/main/java/g/Shared2.java#g.U05_EligSameFile",
+        "rank": 4,
+        "score": 0.693147181,
+        "kind": "eligible"
+      },
+      {
+        "id": "java:src/main/java/g/U07.java#g.U07_EligLow",
+        "rank": 5,
+        "score": 0.34657359,
+        "kind": "eligible"
+      }
+    ],
+    "ranking": [
+      {
+        "id": "java:src/main/java/g/U01.java#g.U01_IneligTop",
+        "rank": 1,
+        "score": 2.302585093,
+        "coverageRatio": 0,
+        "commitCount": 9
+      },
+      {
+        "id": "java:src/main/java/g/Shared.java#g.U02_EligHigh",
+        "rank": 2,
+        "score": 1.663553233,
+        "coverageRatio": 0.2,
+        "commitCount": 7
+      },
+      {
+        "id": "java:src/main/java/g/Shared2.java#g.U04_IneligSameFile",
+        "rank": 3,
+        "score": 1.386294361,
+        "coverageRatio": 0,
+        "commitCount": 3
+      },
+      {
+        "id": "java:src/main/java/g/Shared.java#g.U03_SameFileDup",
+        "rank": 4,
+        "score": 1.247664925,
+        "coverageRatio": 0.4,
+        "commitCount": 7
+      },
+      {
+        "id": "java:src/main/java/g/U06.java#g.U06_EligMid",
+        "rank": 5,
+        "score": 0.804718956,
+        "coverageRatio": 0.5,
+        "commitCount": 4
+      },
+      {
+        "id": "java:src/main/java/g/Shared2.java#g.U05_EligSameFile",
+        "rank": 6,
+        "score": 0.693147181,
+        "coverageRatio": 0.5,
+        "commitCount": 3
+      },
+      {
+        "id": "java:src/main/java/g/U07.java#g.U07_EligLow",
+        "rank": 7,
+        "score": 0.34657359,
+        "coverageRatio": 0.75,
+        "commitCount": 3
+      },
+      {
+        "id": "java:src/main/java/g/U08.java#g.U08_IneligExtra",
+        "rank": 8,
+        "score": 0.069314718,
+        "coverageRatio": 0.9,
+        "commitCount": 1
+      }
+    ],
+    "skipped": [
+      {
+        "id": "java:src/main/java/g/Shared2.java#g.U04_IneligSameFile",
+        "score": 1.386294361,
+        "reason": "not stub-eligible: Only constructors"
+      },
+      {
+        "id": "java:src/main/java/g/Shared.java#g.U03_SameFileDup",
+        "score": 1.247664925,
+        "reason": "same file as java:src/main/java/g/Shared.java#g.U02_EligHigh"
+      },
+      {
+        "id": "java:src/main/java/g/U08.java#g.U08_IneligExtra",
+        "score": 0.069314718,
+        "reason": "not stub-eligible: Only synthetic methods"
+      }
+    ],
+    "unscored": [
+      {
+        "id": "java:src/main/java/g/U11.java#g.U11_Unmeasured",
+        "coverageStatus": "unmeasured",
+        "reason": "no_executable_code"
+      },
+      {
+        "id": "java:src/main/java/g/U12.java#g.U12_Unknown",
+        "coverageStatus": "unknown",
+        "reason": "coverage timed out"
+      }
+    ],
+    "stats": {
+      "units": 12,
+      "candidates": 8,
+      "zeroScore": 2,
+      "unscored": 2,
+      "selected": 5,
+      "skipped": 3
+    },
+    "notes": [
+      "NOTE: skipped java:src/main/java/g/U01.java#g.U01_IneligTop (score 2.302585093): not stub-eligible: No stubbable uncovered methods",
+      "NOTE: selected java:src/main/java/g/Shared.java#g.U02_EligHigh (score 1.663553233) as replacement for skipped stub-ineligible candidate(s)",
+      "NOTE: skipped java:src/main/java/g/Shared2.java#g.U04_IneligSameFile (score 1.386294361): not stub-eligible: Only constructors",
+      "NOTE: skipped java:src/main/java/g/Shared.java#g.U03_SameFileDup (score 1.247664925): same file as java:src/main/java/g/Shared.java#g.U02_EligHigh",
+      "NOTE: selected java:src/main/java/g/U06.java#g.U06_EligMid (score 0.804718956) as replacement for skipped stub-ineligible candidate(s)",
+      "NOTE: selected java:src/main/java/g/Shared2.java#g.U05_EligSameFile (score 0.693147181) as replacement for skipped stub-ineligible candidate(s)",
+      "NOTE: selected java:src/main/java/g/U07.java#g.U07_EligLow (score 0.34657359) as replacement for skipped stub-ineligible candidate(s)",
+      "NOTE: skipped java:src/main/java/g/U08.java#g.U08_IneligExtra (score 0.069314718): not stub-eligible: Only synthetic methods",
+      "NOTE: fallback selected java:src/main/java/g/U01.java#g.U01_IneligTop (score 2.302585093) despite not stub-eligible (No stubbable uncovered methods)"
+    ]
+  }
+}

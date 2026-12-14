@@ -19,7 +19,7 @@ describe("stage registry and access control", () => {
     assert.deepEqual(STAGE_REGISTRY.coverage.reads, ["intake"]);
     assert.deepEqual(STAGE_REGISTRY.units.reads, ["intake", "coverage-raw"]);
     assert.deepEqual(STAGE_REGISTRY.churn.reads, ["intake", "units"]);
-    assert.deepEqual(STAGE_REGISTRY.rank.reads, ["units", "churn"]);
+    assert.deepEqual(STAGE_REGISTRY.rank.reads, ["units", "churn", "intake"]);
     assert.deepEqual(STAGE_REGISTRY.stubs.reads, ["intake", "units", "rank"]);
     assert.deepEqual(STAGE_REGISTRY.report.reads, [
       "intake",
@@ -60,17 +60,20 @@ describe("stage registry and access control", () => {
         registry,
       );
 
-      // Stage 1: rank may read units/churn, must NOT read intake
+      // Stage 1: rank may read units/churn/intake, must NOT read coverage-raw
       const rankCtx = createStageContext("rank", workdir, registry);
       const unitsEnv = rankCtx.read<{ ok: boolean }>("units");
       assert.equal(unitsEnv.status, "ok");
       assert.equal(unitsEnv.data.ok, true);
+      const rankIntakeEnv = rankCtx.read<{ ok: boolean }>("intake");
+      assert.equal(rankIntakeEnv.status, "ok");
+      assert.equal(rankIntakeEnv.data.ok, true);
       assert.throws(
-        () => rankCtx.read("intake"),
+        () => rankCtx.read("coverage-raw"),
         (err: unknown) => {
           assert.ok(err instanceof StageAccessError);
           assert.match(err.message, /rank/);
-          assert.match(err.message, /intake/);
+          assert.match(err.message, /coverage-raw/);
           return true;
         },
       );
@@ -119,7 +122,7 @@ describe("stage registry and access control", () => {
     const workdir = mkdtempSync(join(tmpdir(), "covscout-stubs-"));
     try {
       const stubStages = STAGE_NAMES.filter(
-        (s) => s !== "intake" && s !== "coverage" && s !== "units" && s !== "churn",
+        (s) => s !== "intake" && s !== "coverage" && s !== "units" && s !== "churn" && s !== "rank",
       );
       for (const stage of stubStages) {
         const ctx = createStageContext(stage, workdir);

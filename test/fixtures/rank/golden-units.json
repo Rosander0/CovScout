@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 1,
+  "stage": "units",
+  "status": "ok",
+  "reasons": [],
+  "data": {
+    "units": [
+      {
+        "id": "java:src/main/java/g/U01.java#g.U01_IneligTop",
+        "language": "java",
+        "kind": "class",
+        "qualifiedName": "g.U01_IneligTop",
+        "sourceFile": "src/main/java/g/U01.java",
+        "packageName": "g",
+        "coverage": { "status": "measured", "linesCovered": 0, "linesTotal": 20, "ratio": 0 },
+        "nestedClasses": [],
+        "methods": [],
+        "stubEligible": false,
+        "stubEligibleReason": "No stubbable uncovered methods"
+      },
+      {
+        "id": "java:src/main/java/g/Shared.java#g.U02_EligHigh",
+        "language": "java",
+        "kind": "class",
+        "qualifiedName": "g.U02_EligHigh",
+        "sourceFile": "src/main/java/g/Shared.java",
+        "packageName": "g",
+        "coverage": { "status": "measured", "linesCovered": 2, "linesTotal": 10, "ratio": 0.2 },
+        "nestedClasses": [],
+        "methods": [],
+        "stubEligible": true,
+        "stubEligibleReason": "1 stubbable uncovered method"
+      },
+      {
+        "id": "java:src/main/java/g/Shared.java#g.U03_SameFileDup",
+        "language": "java",
+        "kind": "class",
+        "qualifiedName": "g.U03_SameFileDup",
+        "sourceFile": "src/main/java/g/Shared.java",
+        "packageName": "g",
+        "coverage": { "status": "measured", "linesCovered": 4, "linesTotal": 10, "ratio": 0.4 },
+        "nestedClasses": [],
+        "methods": [],
+        "stubEligible": true,
+        "stubEligibleReason": "1 stubbable uncovered method"
+      },
+      {
+        "id": "java:src/main/java/g/Shared2.java#g.U04_IneligSameFile",
+        "language": "java",
+        "kind": "class",
+        "qualifiedName": "g.U04_IneligSameFile",
+        "sourceFile": "src/main/java/g/Shared2.java",
+        "packageName": "g",
+        "coverage": { "status": "measured", "linesCovered": 0, "linesTotal": 10, "ratio": 0 },
+        "nestedClasses": [],
+        "methods": [],
+        "stubEligible": false,
+        "stubEligibleReason": "Only constructors"
+      },
+      {
+        "id": "java:src/main/java/g/Shared2.java#g.U05_EligSameFile",
+        "language": "java",
+        "kind": "class",
+        "qualifiedName": "g.U05_EligSameFile",
+        "sourceFile": "src/main/java/g/Shared2.java",
+        "packageName": "g",
+        "coverage": { "status": "measured", "linesCovered": 5, "linesTotal": 10, "ratio": 0.5 },
+        "nestedClasses": [],
+        "methods": [],
+        "stubEligible": true,
+        "stubEligibleReason": "1 stubbable uncovered method"
+      },
+      {
+        "id": "java:src/main/java/g/U06.java#g.U06_EligMid",
+        "language": "java",
+        "kind": "class",
+        "qualifiedName": "g.U06_EligMid",
+        "sourceFile": "src/main/java/g/U06.java",
+        "packageName": "g",
+        "coverage": { "status": "measured", "linesCovered": 1, "linesTotal": 2, "ratio": 0.5 },
+        "nestedClasses": [],
+        "methods": [],
+        "stubEligible": true,
+        "stubEligibleReason": "1 stubbable uncovered method"
+      },
+      {
+        "id": "java:src/main/java/g/U07.java#g.U07_EligLow",
+        "language": "java",
+        "kind": "class",
+        "qualifiedName": "g.U07_EligLow",
+        "sourceFile": "src/main/java/g/U07.java",
+        "packageName": "g",
+        "coverage": { "status": "measured", "linesCovered": 3, "linesTotal": 4, "ratio": 0.75 },
+        "nestedClasses": [],
+        "methods": [],
+        "stubEligible": true,
+        "stubEligibleReason": "1 stubbable uncovered method"
+      },
+      {
+        "id": "java:src/main/java/g/U08.java#g.U08_IneligExtra",
+        "language": "java",
+        "kind": "class",
+        "qualifiedName": "g.U08_IneligExtra",
+        "sourceFile": "src/main/java/g/U08.java",
+        "packageName": "g",
+        "coverage": { "status": "measured", "linesCovered": 9, "linesTotal": 10, "ratio": 0.9 },
+        "nestedClasses": [],
+        "methods": [],
+        "stubEligible": false,
+        "stubEligibleReason": "Only synthetic methods"
+      },
+      {
+        "id": "java:src/main/java/g/U09.java#g.U09_ZeroCov",
+        "language": "java",
+        "kind": "class",
+        "qualifiedName": "g.U09_ZeroCov",
+        "sourceFile": "src/main/java/g/U09.java",
+        "packageName": "g",
+        "coverage": { "status": "measured", "linesCovered": 10, "linesTotal": 10, "ratio": 1 },
+        "nestedClasses": [],
+        "methods": [],
+        "stubEligible": false,
+        "stubEligibleReason": "Fully covered"
+      },
+      {
+        "id": "java:src/main/java/g/U10.java#g.U10_ZeroChurn",
+        "language": "java",
+        "kind": "class",
+        "qualifiedName": "g.U10_ZeroChurn",
+        "sourceFile": "src/main/java/g/U10.java",
+        "packageName": "g",
+        "coverage": { "status": "measured", "linesCovered": 0, "linesTotal": 10, "ratio": 0 },
+        "nestedClasses": [],
+        "methods": [],
+        "stubEligible": true,
+        "stubEligibleReason": "1 stubbable uncovered method"
+      },
+      {
+        "id": "java:src/main/java/g/U11.java#g.U11_Unmeasured",
+        "language": "java",
+        "kind": "class",
+        "qualifiedName": "g.U11_Unmeasured",
+        "sourceFile": "src/main/java/g/U11.java",
+        "packageName": "g",
+        "coverage": { "status": "unmeasured", "reason": "no_executable_code" },
+        "nestedClasses": [],
+        "methods": [],
+        "stubEligible": false,
+        "stubEligibleReason": "No executable code (unmeasured)"
+      },
+      {
+        "id": "java:src/main/java/g/U12.java#g.U12_Unknown",
+        "language": "java",
+        "kind": "class",
+        "qualifiedName": "g.U12_Unknown",
+        "sourceFile": "src/main/java/g/U12.java",
+        "packageName": "g",
+        "coverage": { "status": "unknown", "reason": "coverage timed out" },
+        "nestedClasses": [],
+        "methods": [],
+        "stubEligible": false,
+        "stubEligibleReason": "Coverage unknown"
+      }
+    ],
+    "excluded": [],
+    "stats": {
+      "classElements": 12,
+      "units": 12,
+      "folded": 0,
+      "excluded": 0
+    }
+  }
+}
