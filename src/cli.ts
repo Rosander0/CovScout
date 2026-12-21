@@ -275,15 +275,15 @@ export async function runCli(argv: readonly string[], deps: RunCliDeps = {}): Pr
     }
   }
 
-  // Full pipeline run: clean up <workdir>/repo in finally if a stage fails after intake creates it.
+  // Full pipeline run. <workdir>/repo is deleted at the end (success or failure) only if this run created it.
   const workdir = args.workdir ?? mkdtempSync(join(tmpdir(), "covscout-"));
   const expectedClonePath = resolve(workdir, "repo");
   const cloneExistedBeforeIntake = existsSync(expectedClonePath);
   let cloneCreatedByIntake = false;
-  let pipelineFailed = false;
-  let pipelineDegraded = false;
+  let cleanupFailed = false;
 
-  try {
+  const runPipeline = async (): Promise<ExitCode> => {
+    let degraded = false;
     for (const stageName of STAGE_NAMES) {
       const spec = resolveStage(stageName);
       const ctx = createStageContext(stageName, workdir, registry, stageInput);
@@ -295,40 +295,48 @@ export async function runCli(argv: readonly string[], deps: RunCliDeps = {}): Pr
         }
 
         if (result.status === "failed") {
-          pipelineFailed = true;
           io.stderr(`Pipeline failed at stage "${stageName}": ${result.reasons.join("; ")}\n`);
           return EXIT_CODES.FAILED;
         }
 
         if (result.status === "degraded") {
-          pipelineDegraded = true;
+          degraded = true;
           io.stderr(`Stage "${stageName}" degraded: ${result.reasons.join("; ")}\n`);
         }
       } catch (err: unknown) {
         if (stageName === "intake" && !cloneExistedBeforeIntake && existsSync(expectedClonePath)) {
           cloneCreatedByIntake = true;
         }
-        pipelineFailed = true;
         const msg = err instanceof Error ? err.message : String(err);
         io.stderr(`Pipeline failed at stage "${stageName}": ${msg}\n`);
         return EXIT_CODES.FAILED;
       }
     }
 
-    return pipelineDegraded ? EXIT_CODES.DEGRADED : EXIT_CODES.OK;
+    io.stdout(`Report: ${join(workdir, "REPORT.md")}\n`);
+    return degraded ? EXIT_CODES.DEGRADED : EXIT_CODES.OK;
+  };
+
+  let code: ExitCode;
+  try {
+    code = await runPipeline();
   } finally {
-    if (pipelineFailed && cloneCreatedByIntake && existsSync(expectedClonePath)) {
+    if (cloneCreatedByIntake && existsSync(expectedClonePath)) {
       try {
         removeDir(expectedClonePath);
         if (existsSync(expectedClonePath)) {
+          cleanupFailed = true;
           io.stderr(`Cleanup error: clone directory still exists at "${expectedClonePath}"\n`);
         }
       } catch (err: unknown) {
+        cleanupFailed = true;
         const msg = err instanceof Error ? err.message : String(err);
         io.stderr(`Cleanup error: failed to delete clone at "${expectedClonePath}": ${msg}\n`);
       }
     }
   }
+  // A clone we could not delete is reported, and an otherwise clean run is downgraded so the exit code says so.
+  return code === EXIT_CODES.OK && cleanupFailed ? EXIT_CODES.DEGRADED : code;
 }
 
 const isMain =

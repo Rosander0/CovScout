@@ -84,7 +84,7 @@ Rules:
 - In the full-run path, if the clone was created and **any** stage fails (including `intake` itself failing after the clone step, for example no supported build system), the clone is removed in a `finally` block. A failed deletion is reported.
 - In `--stage` mode nothing is deleted.
 - **A refusal writes nothing.** A run that refuses to start because `<workdir>/repo` already exists does not write, replace or delete any artifact: the existing `intake.json` and every other artifact stay byte-identical. It prints the reason and exits 2.
-- Success-path cleanup is handled in Task 9.
+- Success-path cleanup (Task 9): in the full-run path the clone is also removed after a successful or degraded run, only if this run created it. A cleanup failure is printed to stderr, and an otherwise clean run then exits 1 instead of 0.
 
 ### Stage status semantics
 
