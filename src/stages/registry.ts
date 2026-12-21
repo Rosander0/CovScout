@@ -14,6 +14,7 @@ import { runChurnStage } from "./churn.ts";
 import { runCoverageStage } from "./coverage.ts";
 import { runIntakeStage } from "./intake.ts";
 import { runRankStage } from "./rank.ts";
+import { runStubsStage } from "./stubs.ts";
 import { runUnitsStage } from "./units.ts";
 
 export interface StageSpec {
@@ -105,7 +106,7 @@ export const STAGE_REGISTRY: Readonly<Record<StageName, StageSpec>> = {
     reads: ["intake", "units", "rank"],
     writesArtifact: "stubs",
     writesDescription: ["stubs.json", "stub files"],
-    run: makeStubRunner("stubs"),
+    run: runStubsStage,
   },
   report: {
     name: "report",

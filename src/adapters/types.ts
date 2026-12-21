@@ -1,7 +1,10 @@
 import { z } from "zod";
 import {
   RepoRelativePathSchema,
+  UnitIdSchema,
   normalizeRepoRelativePath,
+  type TestableUnit,
+  type UnitMethod,
   type UnitsData,
 } from "../artifacts/schemas.ts";
 import type { IntakeData } from "../stages/intake.ts";
@@ -199,4 +202,164 @@ export interface UnitExtractorOutput {
 export interface UnitExtractor {
   readonly language: string;
   extract(input: UnitExtractorInput): Promise<UnitExtractorOutput>;
+}
+
+export const StubJunitCountsSchema = z.object({
+  jupiterFiles: z.number().int().min(0),
+  junit4Files: z.number().int().min(0),
+  testngFiles: z.number().int().min(0),
+  testFilesScanned: z.number().int().min(0),
+});
+export type StubJunitCounts = z.infer<typeof StubJunitCountsSchema>;
+
+export const StubEnvironmentSchema = z.object({
+  indent: z.string().min(1),
+  suffix: z.string().min(1),
+  junit: StubJunitCountsSchema,
+});
+export type StubEnvironment = z.infer<typeof StubEnvironmentSchema>;
+
+export const StubTargetMethodSchema = z.object({
+  owner: z.string().min(1),
+  name: z.string().min(1),
+  descriptor: z.string().min(1),
+});
+export type StubTargetMethod = z.infer<typeof StubTargetMethodSchema>;
+
+export const WrittenStubSchema = z
+  .object({
+    unitId: UnitIdSchema,
+    path: RepoRelativePathSchema,
+    className: z.string().min(1),
+    testMethods: z.array(z.string().min(1)).min(1),
+    targetMethods: z.array(StubTargetMethodSchema).min(1),
+    omittedMethods: z.number().int().min(0),
+  })
+  .superRefine((val, ctx) => {
+    if (!val.path.startsWith("stubs/")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["path"],
+        message: `Written stub path must start with "stubs/": "${val.path}"`,
+      });
+    }
+    if (val.testMethods.length !== val.targetMethods.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["testMethods"],
+        message: `testMethods.length (${val.testMethods.length}) must equal targetMethods.length (${val.targetMethods.length})`,
+      });
+    }
+  });
+export type WrittenStub = z.infer<typeof WrittenStubSchema>;
+
+export const SkippedStubSchema = z.object({
+  unitId: UnitIdSchema,
+  reason: z.string().min(1),
+});
+export type SkippedStub = z.infer<typeof SkippedStubSchema>;
+
+export const StubsStatsSchema = z.object({
+  selectedEligible: z.number().int().min(0),
+  filesWritten: z.number().int().min(0),
+  methodsWritten: z.number().int().min(0),
+  omittedMethods: z.number().int().min(0),
+});
+export type StubsStats = z.infer<typeof StubsStatsSchema>;
+
+export const StubsDataSchema = z
+  .object({
+    stubsDir: z.literal("stubs"),
+    environment: StubEnvironmentSchema,
+    written: z.array(WrittenStubSchema),
+    skipped: z.array(SkippedStubSchema),
+    stats: StubsStatsSchema,
+  })
+  .superRefine((val, ctx) => {
+    if (val.stats.filesWritten !== val.written.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["stats", "filesWritten"],
+        message: `stats.filesWritten (${val.stats.filesWritten}) must equal written.length (${val.written.length})`,
+      });
+    }
+    const methodsWritten = val.written.reduce((sum, w) => sum + w.testMethods.length, 0);
+    if (val.stats.methodsWritten !== methodsWritten) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["stats", "methodsWritten"],
+        message: `stats.methodsWritten (${val.stats.methodsWritten}) must equal total testMethods (${methodsWritten})`,
+      });
+    }
+    const omittedTotal = val.written.reduce((sum, w) => sum + w.omittedMethods, 0);
+    if (val.stats.omittedMethods !== omittedTotal) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["stats", "omittedMethods"],
+        message: `stats.omittedMethods (${val.stats.omittedMethods}) must equal total omittedMethods (${omittedTotal})`,
+      });
+    }
+    if (val.stats.selectedEligible !== val.written.length + val.skipped.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["stats", "selectedEligible"],
+        message: `stats.selectedEligible (${val.stats.selectedEligible}) must equal written.length + skipped.length (${val.written.length + val.skipped.length})`,
+      });
+    }
+
+    const seenPaths = new Set<string>();
+    const seenUnitIds = new Set<string>();
+    for (let i = 0; i < val.written.length; i++) {
+      const w = val.written[i]!;
+      const lowerPath = w.path.toLowerCase();
+      if (seenPaths.has(lowerPath)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["written", i, "path"],
+          message: `Duplicate written stub path (case-insensitive): "${w.path}"`,
+        });
+      }
+      seenPaths.add(lowerPath);
+
+      if (seenUnitIds.has(w.unitId)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["written", i, "unitId"],
+          message: `Duplicate unitId in written: "${w.unitId}"`,
+        });
+      }
+      seenUnitIds.add(w.unitId);
+    }
+
+    for (let i = 0; i < val.skipped.length; i++) {
+      const s = val.skipped[i]!;
+      if (seenUnitIds.has(s.unitId)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["skipped", i, "unitId"],
+          message: `Duplicate unitId across written/skipped: "${s.unitId}"`,
+        });
+      }
+      seenUnitIds.add(s.unitId);
+    }
+  });
+
+export type StubsData = z.infer<typeof StubsDataSchema>;
+
+export interface RenderedStub {
+  readonly relPath: string;
+  readonly className: string;
+  readonly content: string;
+  readonly testMethodNames: string[];
+}
+
+export interface StubAdapter {
+  readonly language: string;
+  detectEnvironment(clonePath: string): StubEnvironment;
+  renderStub(
+    unit: TestableUnit,
+    methods: readonly UnitMethod[],
+    environment: StubEnvironment,
+    disambiguator?: number,
+  ): RenderedStub;
 }

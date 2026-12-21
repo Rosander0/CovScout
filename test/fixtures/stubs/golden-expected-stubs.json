@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "stage": "stubs",
+  "status": "ok",
+  "reasons": [],
+  "data": {
+    "stubsDir": "stubs",
+    "environment": {
+      "indent": "  ",
+      "suffix": "Tests",
+      "junit": {
+        "jupiterFiles": 1,
+        "junit4Files": 0,
+        "testngFiles": 0,
+        "testFilesScanned": 1
+      }
+    },
+    "written": [
+      {
+        "unitId": "java:src/main/java/com/example/Calculator.java#com.example.Calculator",
+        "path": "stubs/src/test/java/com/example/CalculatorCovscoutTests.java",
+        "className": "CalculatorCovscoutTests",
+        "testMethods": [
+          "compute_int",
+          "compute_String_intArray"
+        ],
+        "targetMethods": [
+          {
+            "owner": "com/example/Calculator",
+            "name": "compute",
+            "descriptor": "(I)I"
+          },
+          {
+            "owner": "com/example/Calculator",
+            "name": "compute",
+            "descriptor": "(Ljava/lang/String;[I)V"
+          }
+        ],
+        "omittedMethods": 0
+      },
+      {
+        "unitId": "java:src/main/java/DefaultPkg.java#DefaultPkg",
+        "path": "stubs/src/test/java/DefaultPkgCovscoutTests.java",
+        "className": "DefaultPkgCovscoutTests",
+        "testMethods": [
+          "run"
+        ],
+        "targetMethods": [
+          {
+            "owner": "DefaultPkg",
+            "name": "run",
+            "descriptor": "()Z"
+          }
+        ],
+        "omittedMethods": 0
+      }
+    ],
+    "skipped": [],
+    "stats": {
+      "selectedEligible": 2,
+      "filesWritten": 2,
+      "methodsWritten": 3,
+      "omittedMethods": 0
+    }
+  }
+}

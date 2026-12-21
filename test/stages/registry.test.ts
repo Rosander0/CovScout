@@ -122,7 +122,13 @@ describe("stage registry and access control", () => {
     const workdir = mkdtempSync(join(tmpdir(), "covscout-stubs-"));
     try {
       const stubStages = STAGE_NAMES.filter(
-        (s) => s !== "intake" && s !== "coverage" && s !== "units" && s !== "churn" && s !== "rank",
+        (s) =>
+          s !== "intake" &&
+          s !== "coverage" &&
+          s !== "units" &&
+          s !== "churn" &&
+          s !== "rank" &&
+          s !== "stubs",
       );
       for (const stage of stubStages) {
         const ctx = createStageContext(stage, workdir);
