@@ -5,6 +5,7 @@ export const DEFAULT_TOP = 5;
 export const DEFAULT_BUILD_TIMEOUT_MINUTES = 15;
 export const MAX_STUB_METHODS_PER_CLASS = 10;
 export const STUB_STYLE_SCAN_MAX_FILES = 2000;
+export const HISTORY_MAX_ENTRIES = 20;
 
 export const GIT_QUICK_TIMEOUT_MS = 60_000;
 export const GIT_CHURN_LOG_TIMEOUT_MS = 120_000;

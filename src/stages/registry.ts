@@ -14,6 +14,7 @@ import { runChurnStage } from "./churn.ts";
 import { runCoverageStage } from "./coverage.ts";
 import { runIntakeStage } from "./intake.ts";
 import { runRankStage } from "./rank.ts";
+import { runReportStage } from "./report.ts";
 import { runStubsStage } from "./stubs.ts";
 import { runUnitsStage } from "./units.ts";
 
@@ -56,13 +57,6 @@ export interface StageContext {
   readonly options?: StageOptions;
   read<T = unknown>(artifactName: ArtifactName): ArtifactEnvelope<T>;
   write<T>(artifactName: ArtifactName, envelope: ArtifactEnvelope<T>): ArtifactEnvelope<T>;
-}
-
-function makeStubRunner(stage: StageName): (ctx: StageContext) => Promise<StageStatus> {
-  return async () => ({
-    status: "failed",
-    reasons: [`Stage "${stage}" is not implemented`],
-  });
 }
 
 export const STAGE_REGISTRY: Readonly<Record<StageName, StageSpec>> = {
@@ -113,7 +107,7 @@ export const STAGE_REGISTRY: Readonly<Record<StageName, StageSpec>> = {
     reads: ["intake", "coverage-raw", "units", "churn", "rank", "stubs"],
     writesArtifact: null,
     writesDescription: ["REPORT.md", "HISTORY.md (if --history)"],
-    run: makeStubRunner("report"),
+    run: runReportStage,
   },
 };
 

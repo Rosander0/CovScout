@@ -87,7 +87,7 @@ describe("CLI argument parsing and execution", () => {
     }
   });
 
-  it("exits 2 with a clear message when running --stage on a stub stage via node src/cli.ts", async () => {
+  it("exits 2 naming the missing artifact when running --stage report on an empty workdir via node src/cli.ts", async () => {
     const workdir = mkdtempSync(join(tmpdir(), "covscout-cli-"));
     try {
       const res = await runProcess(process.execPath, [
@@ -99,7 +99,7 @@ describe("CLI argument parsing and execution", () => {
       ]);
 
       assert.equal(res.exitCode, EXIT_CODES.FAILED);
-      assert.match(res.stderr, /not implemented/i);
+      assert.match(res.stderr, /intake/);
       assert.match(res.stderr, /report/);
     } finally {
       rmSync(workdir, { recursive: true, force: true });

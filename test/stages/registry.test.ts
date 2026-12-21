@@ -118,23 +118,16 @@ describe("stage registry and access control", () => {
     }
   });
 
-  it("stubs every unimplemented stage to fail with 'not implemented'", async () => {
+  it("no stage is a 'not implemented' stub any more (report fails on a missing artifact instead)", async () => {
     const workdir = mkdtempSync(join(tmpdir(), "covscout-stubs-"));
     try {
-      const stubStages = STAGE_NAMES.filter(
-        (s) =>
-          s !== "intake" &&
-          s !== "coverage" &&
-          s !== "units" &&
-          s !== "churn" &&
-          s !== "rank" &&
-          s !== "stubs",
-      );
-      for (const stage of stubStages) {
+      for (const stage of STAGE_NAMES) {
+        if (stage !== "report") continue;
         const ctx = createStageContext(stage, workdir);
         const res = await STAGE_REGISTRY[stage].run(ctx);
         assert.equal(res.status, "failed");
-        assert.ok(res.reasons.some((r) => /not implemented/i.test(r)));
+        assert.ok(res.reasons.every((r) => !/not implemented/i.test(r)));
+        assert.ok(res.reasons.some((r) => /intake/.test(r)));
       }
     } finally {
       rmSync(workdir, { recursive: true, force: true });
