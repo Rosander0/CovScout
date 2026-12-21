@@ -274,6 +274,30 @@ function pickDominantSuffix(counts: { Test: number; Tests: number; IT: number })
   return best.count > 0 ? best.name : "Test";
 }
 
+const LEADING_BLOCK_COMMENT_RE = /^\s*(\/\*(?!\*)[\s\S]*?\*\/)/;
+const LICENSE_WORDS_RE = /licen[sc]e|copyright/i;
+const MAX_LICENSE_HEADER_CHARS = 5000;
+
+// The file's leading plain block comment (not Javadoc) if it looks like a license header, else null.
+export function extractLicenseHeader(content: string): string | null {
+  const m = LEADING_BLOCK_COMMENT_RE.exec(content.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"));
+  const header = m?.[1];
+  if (header === undefined || header.length > MAX_LICENSE_HEADER_CHARS) return null;
+  return LICENSE_WORDS_RE.test(header) ? header : null;
+}
+
+function pickDominantHeader(votes: Map<string, number>): string | null {
+  let best: string | null = null;
+  let bestCount = 0;
+  for (const [header, count] of votes) {
+    if (count > bestCount || (count === bestCount && best !== null && header.localeCompare(best) < 0)) {
+      best = header;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
 export function detectJavaStubEnvironment(
   clonePath: string,
   maxFiles: number = STUB_STYLE_SCAN_MAX_FILES,
@@ -283,6 +307,7 @@ export function detectJavaStubEnvironment(
   let junit4Files = 0;
   let testngFiles = 0;
   const indentVotes = new Map<string, number>();
+  const headerVotes = new Map<string, number>();
   const suffixCounts = { Test: 0, Tests: 0, IT: 0 };
 
   const walk = (absDir: string, relPrefix: string, depth: number): void => {
@@ -329,6 +354,11 @@ export function detectJavaStubEnvironment(
         if (JUNIT4_IMPORT_RE.test(content)) junit4Files++;
         if (TESTNG_IMPORT_RE.test(content)) testngFiles++;
 
+        const header = extractLicenseHeader(content);
+        if (header !== null) {
+          headerVotes.set(header, (headerVotes.get(header) ?? 0) + 1);
+        }
+
         const indent = detectFileIndent(content);
         if (indent !== null) {
           indentVotes.set(indent, (indentVotes.get(indent) ?? 0) + 1);
@@ -344,6 +374,7 @@ export function detectJavaStubEnvironment(
   return {
     indent: pickDominantIndent(indentVotes),
     suffix: pickDominantSuffix(suffixCounts),
+    licenseHeader: pickDominantHeader(headerVotes),
     junit: {
       jupiterFiles,
       junit4Files,
@@ -462,6 +493,10 @@ export function renderJavaStub(
   }
 
   const lines: string[] = [];
+  if (environment.licenseHeader !== null) {
+    lines.push(environment.licenseHeader);
+    lines.push("");
+  }
   if (unit.packageName !== null) {
     lines.push(`package ${unit.packageName};`);
     lines.push("");

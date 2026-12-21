@@ -2,6 +2,8 @@
 
 This file is the spec and the rulebook. Read it fully before every task. If a task conflicts with this file, stop and flag the conflict. Do not resolve it silently.
 
+Revision 2.9: stubs reuse the repository's license header (Task 7.1, section 5.6), because Apache-style repos reject headerless files in their RAT check.
+
 Revision 2.8: `--dump` is read-only (it never runs a stage), and a refused intake never touches existing artifacts (regressions 29 and 30, Task 6.1).
 
 Revision 2.7: `--build-timeout` is a total budget across coverage attempts (regression 28).
@@ -188,6 +190,7 @@ TestableUnit {
 - **Content.** One test class per unit, in the unit's own package (`unit.packageName`, never re-derived; `null` means no package statement), JUnit 5 (Jupiter) only. One `@Test` plus `@Disabled("covscout stub: implement and verify")` method per stubbable method, each containing the literal marker `// TODO(covscout): verify expected behavior` and a comment naming the target (owner class, method, decoded parameter and return types, declared line). Stubs contain no calls to the target and no assertions, because JaCoCo does not report visibility or whether a method is static. Output is deterministic (no timestamps), uses LF line endings, and must compile. Any text interpolated into comments or identifiers is sanitized (no `*/`, only valid Java identifiers).
 - **Naming.** Class name `<TopLevelSimpleName>Covscout<Suffix>`, where `<Suffix>` is the repository's dominant test suffix (`Test` by default; `Tests` or `IT` when the existing test files use it). Overloaded methods get a parameter-type suffix, and remaining collisions get a numeric suffix. File names are compared case-insensitively. A collision between units is resolved with a numeric suffix in rank order. Nothing is ever overwritten silently.
 - **Style.** Only indentation (tabs, or the dominant number of spaces) and the test-class suffix adapt to the repository, detected from a bounded scan of its existing test sources (skip `.git`, `target`, `build`, `node_modules`; at most 2000 files). Assertion style does not apply because stubs have no assertions.
+- **License header.** The style scan also records the repository's dominant license header: the leading plain block comment (`/* ... */`, not Javadoc) of existing test files that mentions "license" or "copyright" (at most 5000 characters). It is stored in `environment.licenseHeader` (`null` when none) and, if present, is copied verbatim to the top of every stub, followed by a blank line. Ties are broken by text order, so output stays deterministic. Nothing is invented: no header found means no header written.
 - **Caps.** At most `MAX_STUB_METHODS_PER_CLASS` methods per stub class, chosen by most missed lines, then method name. The number omitted is recorded per stub. The cap is a designed limit, not a degradation.
 - **JUnit 5 check.** The same scan records how many test files import `org.junit.jupiter`, and how many import JUnit 4 or TestNG. If test files exist but none use Jupiter, the stage is `degraded` (the stubs may not compile).
 - **Counts come from disk.** `stats.filesWritten`, `stats.methodsWritten` and the `written` list are built from files that were actually written and verified to exist, never from the plan.

@@ -7,6 +7,7 @@ import {
   createJavaStubAdapter,
   decodeJvmDescriptor,
   detectJavaStubEnvironment,
+  extractLicenseHeader,
   isValidJavaIdentifier,
   renderJavaStub,
 } from "../../src/adapters/java/stubs.ts";
@@ -222,6 +223,7 @@ describe("Java stub rendering and determinism", () => {
     const envBase: StubEnvironment = {
       indent: "  ",
       suffix: "Tests",
+      licenseHeader: null,
       junit: { jupiterFiles: 1, junit4Files: 0, testngFiles: 0, testFilesScanned: 1 },
     };
 
@@ -638,6 +640,7 @@ describe("stubs stage — regressions #6, #7, #8, #9, #13, #24, #25, cap, owners
         detectEnvironment: () => ({
           indent: "    ",
           suffix: "Test",
+          licenseHeader: null,
           junit: { jupiterFiles: 1, junit4Files: 0, testngFiles: 0, testFilesScanned: 1 },
         }),
         renderStub: (unit) => ({
@@ -934,6 +937,7 @@ describe("stubs stage — regressions #6, #7, #8, #9, #13, #24, #25, cap, owners
         environment: {
           indent: "    ",
           suffix: "Test",
+          licenseHeader: null,
           junit: { jupiterFiles: 0, junit4Files: 0, testngFiles: 0, testFilesScanned: 0 },
         },
         written: [
@@ -981,6 +985,7 @@ describe("stubs stage — regressions #6, #7, #8, #9, #13, #24, #25, cap, owners
         detectEnvironment: () => ({
           indent: "  ",
           suffix: "Spec",
+          licenseHeader: null,
           junit: { jupiterFiles: 1, junit4Files: 0, testngFiles: 0, testFilesScanned: 1 },
         }),
         renderStub: () => ({
@@ -1057,6 +1062,51 @@ describe("stubs stage — regressions #6, #7, #8, #9, #13, #24, #25, cap, owners
       );
     } finally {
       rmTree(wdGolden);
+    }
+  });
+});
+
+describe("Task 7.1: license header reuse", () => {
+  const APACHE = "/*\n * Licensed to the Apache Software Foundation (ASF) under one or more\n * contributor license agreements.\n */";
+
+  it("extracts only a leading non-Javadoc block comment that mentions a license or copyright", () => {
+    assert.equal(extractLicenseHeader(`${APACHE}\npackage a;\n`), APACHE);
+    assert.equal(extractLicenseHeader(`\uFEFF${APACHE.replace(/\n/g, "\r\n")}\r\npackage a;`), APACHE);
+    assert.equal(extractLicenseHeader("/** Javadoc with license word */\npackage a;\n"), null);
+    assert.equal(extractLicenseHeader("/* just a note */\npackage a;\n"), null);
+    assert.equal(extractLicenseHeader(`package a;\n${APACHE}\n`), null);
+  });
+
+  it("detects the dominant header from test sources (null when none) and prepends it to a stub", () => {
+    const repo = mkdtempSync(join(tmpdir(), "covscout-lic-"));
+    const other = "/* Copyright (c) Someone Else */";
+    try {
+      const body = "package org.x;\nimport org.junit.jupiter.api.Test;\nclass T {}\n";
+      writeTestRepoFile(repo, "src/test/java/org/x/ATest.java", `${APACHE}\n${body}`);
+      writeTestRepoFile(repo, "src/test/java/org/x/BTest.java", `${APACHE}\n${body}`);
+      writeTestRepoFile(repo, "src/test/java/org/x/CTest.java", `${other}\n${body}`);
+      const env = detectJavaStubEnvironment(repo);
+      assert.equal(env.licenseHeader, APACHE);
+
+      const unit = makeUnit({
+        sourceFile: "src/main/java/org/x/Foo.java",
+        qualifiedName: "org.x.Foo",
+        packageName: "org.x",
+        methods: [makeMethod("org/x/Foo", "run", "()V", 3, 5)],
+      });
+      const out = renderJavaStub(unit, unit.methods, env).content;
+      assert.ok(out.startsWith(`${APACHE}\n\npackage org.x;\n`));
+      assert.ok(out.includes("// TODO(covscout): verify expected behavior"));
+    } finally {
+      rmTree(repo);
+    }
+
+    const bare = mkdtempSync(join(tmpdir(), "covscout-nolic-"));
+    try {
+      writeTestRepoFile(bare, "src/test/java/org/x/ATest.java", "package org.x;\nclass ATest {}\n");
+      assert.equal(detectJavaStubEnvironment(bare).licenseHeader, null);
+    } finally {
+      rmTree(bare);
     }
   });
 });

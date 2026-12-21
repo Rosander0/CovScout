@@ -215,6 +215,7 @@ export type StubJunitCounts = z.infer<typeof StubJunitCountsSchema>;
 export const StubEnvironmentSchema = z.object({
   indent: z.string().min(1),
   suffix: z.string().min(1),
+  licenseHeader: z.string().min(1).nullable(),
   junit: StubJunitCountsSchema,
 });
 export type StubEnvironment = z.infer<typeof StubEnvironmentSchema>;

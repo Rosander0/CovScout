@@ -8,6 +8,7 @@
     "environment": {
       "indent": "  ",
       "suffix": "Tests",
+      "licenseHeader": null,
       "junit": {
         "jupiterFiles": 1,
         "junit4Files": 0,
