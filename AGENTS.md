@@ -1,4 +1,4 @@
-# AGENTS.md — covscout v2 (rebuild) — spec revision 2.8
+# AGENTS.md — covscout v2 (rebuild) — spec revision 2.10
 
 This file is the spec and the rulebook. Read it fully before every task. If a task conflicts with this file, stop and flag the conflict. Do not resolve it silently.
 
@@ -48,7 +48,7 @@ This is a rebuild. The previous implementation is reference only. Its tests are 
 - Default build timeout: **15 minutes**, overridable with `--build-timeout <minutes>`.
 - `--history` appends to `HISTORY.md`, capped at **20 entries**.
 - On Windows, `mvn.cmd` / `gradlew.bat` need a shell wrapper to spawn. Timeouts must kill the **whole process tree** (`taskkill /pid <pid> /t /f`), not only the wrapper.
-- **Single source of truth for constants** in `src/config/`: `CHURN_MAX_COMMITS`, `CHURN_MAX_MONTHS`, `DEFAULT_TOP`, `DEFAULT_BUILD_TIMEOUT_MINUTES`, `MAX_STUB_METHODS_PER_CLASS` (10), `JACOCO_VERSION`, and the process limits in section 8. No other file may hardcode these values. The CLI and every stage import them.
+- **Single source of truth for constants** in `src/config/`: `CHURN_MAX_COMMITS`, `CHURN_MAX_MONTHS`, `DEFAULT_TOP`, `DEFAULT_BUILD_TIMEOUT_MINUTES`, `MAX_STUB_METHODS_PER_CLASS` (10), `STUB_STYLE_SCAN_MAX_FILES` (2000), `HISTORY_MAX_ENTRIES` (20), `JACOCO_VERSION`, and the process limits in section 8. No other file may hardcode these values. The CLI and every stage import them.
 - **JaCoCo version is pinned** in one constant, `JACOCO_VERSION`. Current value: `0.8.15` (the first release that officially supports Java 26). The pinned version must support the class-file version of the target project's JDK. If JaCoCo fails with an unsupported class-file error, report it as a clear degraded or unknown reason that names the JDK and the JaCoCo version. Never produce a silent empty report.
 - The temp clone is deleted on success **and** on failure, but only if this run created it (section 4). A failed cleanup is reported, never swallowed.
 
@@ -198,6 +198,14 @@ TestableUnit {
 - **Counts come from disk.** `stats.filesWritten`, `stats.methodsWritten` and the `written` list are built from files that were actually written and verified to exist, never from the plan.
 - **Status.** `ok`: every selected eligible unit got a stub and Jupiter was detected. `degraded`: a selected eligible unit produced no stub (with a reason in `skipped`), the `unmapped` layout was used, Jupiter was not detected, or no eligible unit was selected at all. `failed`: an input artifact is missing or failed, the stubs directory contains files the stage does not own, or files cannot be written.
 
+### 5.7 Report
+
+- Reads `intake`, `coverage-raw`, `units`, `churn`, `rank`, and `stubs`. Writes `<workdir>/REPORT.md` (and appends `<workdir>/HISTORY.md` when `--history` is set on the CLI or in `intake.options.history`). Does not write a JSON artifact (`writesArtifact: null`).
+- **Sections.** Summary header (repo, HEAD, language/build, unit/candidate/selection counts), Pipeline status table, Coverage run (including real error excerpt and fork dump when `mode === "unavailable"`), Top coverage gaps in rank order (marking fallback gaps and omitted stub methods), Units without coverage data (regression #5), Candidates skipped during selection, Stubs summary, Churn window (effective start, HEAD date, commit-cap flag), and Classes excluded from analysis (when non-empty).
+- **Disk-verified counts (regression #8).** Verifies that each path listed in `stubs.written` exists under `<workdir>`. Any missing file marks the report `degraded`, flags `(FILE MISSING ON DISK)` in `REPORT.md`, and is excluded from the `HISTORY.md` stub counts.
+- **History.** Each `--history` run appends one `## <ISO timestamp> <repo>` entry to `<workdir>/HISTORY.md`, keeping at most the newest `HISTORY_MAX_ENTRIES` (20) entries.
+- **Status.** `failed` if any input artifact is missing, invalid, or `failed` (writes no `REPORT.md`). `degraded` if `coverage.mode === "unavailable"`, zero units were found, or any stub listed in `stubs.json` is missing on disk. `ok` otherwise.
+
 ## 6. Language adapter seams
 
 Exactly three things are language-specific. Everything else is language-blind.
@@ -293,18 +301,19 @@ All spawning of external processes (git, mvn, gradle) goes through **one module*
 
 - **Task 0** (done): project skeleton, tsconfig, zod, test runner, `src/process/run.ts` with real-process tests.
 - **Task 1** (done): artifact framework, stage registry with access control, CLI skeleton, shared types.
-- **Task 2** (built): `intake` stage.
-- **Task 2.1**: intake hardening. Refuse an existing `<workdir>/repo`; explicit timeouts and `GIT_TERMINAL_PROMPT=0` on every git call (extend `runProcess` minimally to accept `env` if it does not); `--` before user-supplied positionals; defaults imported from `src/config/`; full-run cleanup also when intake fails after cloning, only for a clone this run created; output-cap support in `runProcess`.
-- **Task 3**: `coverage` stage (Java adapter: Maven/Gradle, JaCoCo at the pinned version). On failure it reports `mode: "unavailable"` and never invents coverage.
-- **Task 3.1**: coverage hardening: agent-clash detection and the single `repo-agent` retry, `errorExcerpt` / `forkDump` / filtered `logTail`, existing non-empty outputs only, one log per attempt.
-- **Task 4**: `units` stage (Java adapter: JaCoCo XML parsing, folding, source resolution, `unit.id`, coverage, `stubEligible`). If coverage is `unavailable`, the artifact is `degraded` with zero units and a reason. The source-scan fallback is not part of this task.
-- **Task 5**: `churn` stage.
-- **Task 6**: `rank` stage.
-- **Task 6.1**: workdir safety: a refused intake never touches existing artifacts, and `--dump` is read-only.
-- **Task 7**: `stubs` stage (Java adapter, JUnit 5 rendering).
-- **Task 8**: `report` stage, `--history`.
-- **Task 9**: end-to-end run on a small real repo, success-path cleanup, plus the fake-adapter seam test.
-- **Task 4.1** (after Task 9): source-scan fallback for when coverage is unavailable (units from source, coverage `unknown`).
+- **Task 2** (done): `intake` stage.
+- **Task 2.1** (done): intake hardening. Refuse an existing `<workdir>/repo`; explicit timeouts and `GIT_TERMINAL_PROMPT=0` on every git call (extend `runProcess` minimally to accept `env` if it does not); `--` before user-supplied positionals; defaults imported from `src/config/`; full-run cleanup also when intake fails after cloning, only for a clone this run created; output-cap support in `runProcess`.
+- **Task 3** (done): `coverage` stage (Java adapter: Maven/Gradle, JaCoCo at the pinned version). On failure it reports `mode: "unavailable"` and never invents coverage.
+- **Task 3.1** (done): coverage hardening: agent-clash detection and the single `repo-agent` retry, `errorExcerpt` / `forkDump` / filtered `logTail`, existing non-empty outputs only, one log per attempt.
+- **Task 4** (done): `units` stage (Java adapter: JaCoCo XML parsing, folding, source resolution, `unit.id`, coverage, `stubEligible`).
+- **Task 5** (done): `churn` stage.
+- **Task 6** (done): `rank` stage.
+- **Task 6.1** (done): workdir safety: a refused intake never touches existing artifacts, and `--dump` is read-only.
+- **Task 7** (done): `stubs` stage (Java adapter, JUnit 5 rendering).
+- **Task 7.1** (done): license header reuse in stubs (copying dominant leading license header from existing test sources).
+- **Task 8** (done): `report` stage, `--history`.
+- **Task 9** (done): end-to-end run on a small real repo, success-path cleanup, plus the fake-adapter seam test.
+- **Task 4.1** (done): source-scan fallback for when coverage is unavailable (units from source, coverage `unknown`).
 
 Only after Task 9 is green does a second language get planned.
 
