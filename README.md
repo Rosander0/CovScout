@@ -20,6 +20,7 @@
     <a href="#quick-start">Quick Start</a> &bull;
     <a href="#how-it-works">How It Works</a> &bull;
     <a href="#cli-reference">CLI Reference</a> &bull;
+    <a href="#use-as-an-ai-agent-skill">Agent Skill</a> &bull;
     <a href="#why-you-might-not-want-covscout-yet">Tradeoffs</a>
   </p>
 </div>
@@ -144,8 +145,8 @@ If a repository's build fails, times out, hits a JDK/JaCoCo mismatch, or overrid
 
 ```bash
 # 1. Clone and install minimal dependencies (zod + saxes)
-git clone https://github.com/Rosander0/CovScout-v2.git
-cd CovScout-v2
+git clone https://github.com/Rosander0/CovScout.git
+cd CovScout
 npm install
 
 # 2. Run the full pipeline on a GitHub URL or local Git repo
@@ -238,6 +239,33 @@ Flags work in any argument position. `<repo-url-or-path>` is required for a full
 | `1` | Degraded result produced (e.g., coverage unavailable, fallback selection, non-Jupiter repo, or clone cleanup error) |
 | `2` | Stage or pipeline failed (missing/corrupt artifact, git error, refused existing clone) |
 | `64` | Bad CLI usage (unknown flag, invalid number, missing required argument) |
+
+---
+
+## Use as an AI Agent Skill
+
+CovScout is deterministic software (zero LLM calls), which makes it a strong backend for coding agents: **CovScout measures real JaCoCo coverage + Git churn and generates compiling `@Disabled` JUnit 5 stubs; your coding agent loads the skill to run CovScout and fill in the `// TODO(covscout): verify expected behavior` test bodies.**
+
+This repository ships a ready-to-use Agent Skill at **[`skills/covscout/SKILL.md`](skills/covscout/SKILL.md)** compatible with Antigravity, Claude Code, Codex, and Cursor:
+
+```bash
+# Install via the Agent Skills CLI (or copy skills/covscout/ into your agent's skills folder)
+npx skills add Rosander0/CovScout
+
+# Manual install examples:
+#   Project-local (Cursor / Codex / universal):  cp -r skills/covscout .agents/skills/covscout
+#   Claude Code (global):                         cp -r skills/covscout ~/.claude/skills/covscout
+#   Antigravity (global):                         cp -r skills/covscout ~/.gemini/config/skills/covscout
+```
+
+Once installed, prompt your agent with something like:
+
+> *"Use the `covscout` skill to find the top 3 high-churn coverage gaps in this Java repo and turn the generated stubs into passing JUnit 5 tests."*
+
+What the skill enforces:
+1. Runs CovScout into a fresh `--workdir` and checks exit codes (`0` / `1` / `2`) instead of guessing coverage.
+2. Reads `REPORT.md` and inspects stages read-only via `--dump`.
+3. Implements real assertions against the actual production source, removes `@Disabled`, and verifies every test compiles and passes with Maven or Gradle.
 
 ---
 
