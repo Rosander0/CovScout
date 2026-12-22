@@ -768,6 +768,12 @@ describe("Task 4.1: source-scan fallback when coverage is unavailable", () => {
         "mod-a/src/it/java/org/demo/ModIT.java": "package org.demo;\nclass ModIT {}\n",
         "mod-a/src/testFixtures/java/org/demo/Fixtures.java":
           "package org.demo;\nclass Fixtures {}\n",
+        "mod-a/src/jcstress/java/org/demo/StressTest.java":
+          "package org.demo;\nclass StressTest {}\n",
+        "mod-a/src/jmh/java/org/demo/PerfBenchmark.java":
+          "package org.demo;\nclass PerfBenchmark {}\n",
+        "src/functionalTest/java/org/demo/FlowTest.java":
+          "package org.demo;\nclass FlowTest {}\n",
         // Build artifacts (must be skipped completely)
         "target/generated-sources/org/demo/Gen.java": "package org.demo;\nclass Gen {}\n",
         "build/generated/org/demo/Gen2.java": "package org.demo;\nclass Gen2 {}\n",
@@ -782,7 +788,7 @@ describe("Task 4.1: source-scan fallback when coverage is unavailable", () => {
       const res = await runUnitsStage(createStageContext("units", workdir, defaultArtifactRegistry));
       assert.equal(res.status, "degraded");
       assert.ok(res.reasons.some((r) => r.includes("fell back to source scan (3 unit(s) with unknown coverage)")));
-      assert.ok(res.reasons.some((r) => r.includes("Excluded 4 test source file(s)")));
+      assert.ok(res.reasons.some((r) => r.includes("Excluded 7 test source file(s)")));
       assert.ok(res.reasons.some((r) => r.includes("no top-level type declaration found")));
 
       const env = readArtifact<UnitsData>(workdir, "units");

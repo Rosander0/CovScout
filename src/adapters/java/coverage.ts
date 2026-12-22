@@ -552,6 +552,14 @@ function buildErrorExcerptForOutcome(params: {
   return [`Build exited with code ${String(params.exitCode)} with no error output`];
 }
 
+const BUILD_COMPILER_TASK_RE =
+  /compile(?:Test)?(?:Groovy|Kotlin)|org\.codehaus\.groovy|org\.jetbrains\.kotlin/i;
+const JACOCO_INSTRUMENT_RE = /org\.jacoco\.|Error while instrumenting/i;
+
+function isBuildCompilerClassFileError(scanText: string): boolean {
+  return BUILD_COMPILER_TASK_RE.test(scanText) && !JACOCO_INSTRUMENT_RE.test(scanText);
+}
+
 function formatPrimaryReason(
   attempt: ExecutedAttempt,
   jdkVersion: string | null,
@@ -568,6 +576,9 @@ function formatPrimaryReason(
         : `timeout: ${firstLine} (timed out after ${buildTimeoutMinutes} minute(s), ${timeoutMs}ms)`;
     case "unsupported-class-file": {
       const jdkLabel = jdkVersion ?? "unknown JDK";
+      if (isBuildCompilerClassFileError(attempt.scanText)) {
+        return `unsupported-class-file: ${firstLine} (JDK ${jdkLabel} is newer than a build compiler/plugin supports; JaCoCo ${JACOCO_VERSION})`;
+      }
       return `unsupported-class-file: ${firstLine} (JaCoCo ${JACOCO_VERSION} under JDK ${jdkLabel})`;
     }
     case "no-data":

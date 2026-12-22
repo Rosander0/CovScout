@@ -533,6 +533,40 @@ describe("coverage stage preconditions, classifications, and seam", () => {
         rmTree(workdir);
       }
     }
+
+    // 6. Gradle compileTestGroovy failing with Unsupported class file major version -> names build compiler/plugin, JDK, and JACOCO_VERSION
+    {
+      const workdir = mkdtempSync(join(tmpdir(), "covscout-cov-groovyver-"));
+      const cloneDir = join(workdir, "repo");
+      mkdirSync(cloneDir, { recursive: true });
+      try {
+        writeIntakeFixture(workdir, cloneDir, { kind: "gradle" });
+        const jdkLine = 'java version "26.0.2" 2026-07-21';
+        const fakeRun: ProcessRunner = async (cmd) => {
+          if (cmd === "java") return makeFakeResult({ stderr: `${jdkLine}\n` });
+          return makeFakeResult({
+            exitCode: 1,
+            stderr: [
+              "* What went wrong:",
+              "Execution failed for task ':mod:compileTestGroovy'.",
+              "> General error during conversion: Unsupported class file major version 70",
+              "* Try:",
+            ].join("\n"),
+          });
+        };
+
+        const ctx = createStageContext("coverage", workdir, defaultArtifactRegistry);
+        const res = await runCoverageStage(ctx, {
+          selectAdapter: () => createJavaCoverageAdapter(fakeRun),
+        });
+        assert.equal(res.status, "degraded");
+        assert.match(res.reasons[0]!, /^unsupported-class-file:/);
+        assert.match(res.reasons[0]!, /build compiler\/plugin/);
+        assert.ok(res.reasons[0]!.includes(jdkLine) && res.reasons[0]!.includes(JACOCO_VERSION));
+      } finally {
+        rmTree(workdir);
+      }
+    }
   });
 
   it("discovers multi-module XML/exec outputs, skips .git/node_modules, and rejects invalid XML", async () => {

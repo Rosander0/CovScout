@@ -22,6 +22,12 @@ const TEST_SOURCE_ROOTS = new Set([
   "src/integrationTest",
   "src/it",
   "src/testFixtures",
+  "src/functionalTest",
+  "src/e2eTest",
+  "src/jcstress",
+  "src/jmh",
+  "src/benchmark",
+  "src/benchmarks",
 ]);
 const MAX_SOURCE_WALK_DEPTH = 30;
 const MAX_SOURCE_WALK_ENTRIES = 200_000;

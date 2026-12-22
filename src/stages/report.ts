@@ -150,13 +150,26 @@ export function renderReport(inp: ReportInputs): string {
       `${inp.rank.unscored.length} unit(s) could not be scored, so they are not ranked. This is not the same as covered.`,
       "",
     );
+    const first = inp.rank.unscored[0]!;
+    const allShareReason =
+      inp.rank.unscored.length > 1 &&
+      inp.rank.unscored.every(
+        (u) => u.coverageStatus === first.coverageStatus && u.reason === first.reason,
+      );
+    const hoistSharedReason =
+      allShareReason && (inp.rank.unscored.length > 20 || first.reason.length > 80);
+
+    if (hoistSharedReason) {
+      out.push(`Shared reason (${code(first.coverageStatus)}): ${first.reason}`, "");
+    }
+
     out.push(
       ...table(
         ["Class", "Coverage", "Reason"],
         inp.rank.unscored.map((u) => [
           code(unitById.get(u.id)?.qualifiedName ?? u.id),
           u.coverageStatus,
-          u.reason,
+          hoistSharedReason ? "see above" : u.reason,
         ]),
       ),
     );

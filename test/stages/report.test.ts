@@ -246,4 +246,31 @@ describe("report stage", () => {
     const src = readFileSync(join("src", "stages", "report.ts"), "utf8");
     assert.equal(/adapters\/java/.test(src), false);
   });
+
+  it(
+    "hoists a long shared unscored reason once above the table instead of repeating it on every row",
+    withWorkdir(async (wd) => {
+      setup(wd, { coverage: "unavailable" });
+      const longReason =
+        "unsupported-class-file: Execution failed for task ':mod:compileTestGroovy'. (JDK 26.0.2 is newer than a build compiler/plugin supports; JaCoCo 0.8.15)";
+      const rankPath = join(wd, "artifacts", "rank.json");
+      const rankDoc = JSON.parse(readFileSync(rankPath, "utf8")) as {
+        data: { unscored: Array<{ id: string; coverageStatus: string; reason: string }> };
+      };
+      rankDoc.data.unscored = rankDoc.data.unscored.map((u) => ({
+        id: u.id,
+        coverageStatus: "unknown",
+        reason: longReason,
+      }));
+      writeFileSync(rankPath, JSON.stringify(rankDoc, null, 2), "utf8");
+
+      await runReportStage(ctxFor(wd));
+      const md = readFileSync(join(wd, "REPORT.md"), "utf8");
+      const sec = md.slice(md.indexOf("## Units without coverage data"));
+      assert.ok(sec.includes(`Shared reason (\`unknown\`): ${longReason}`));
+      assert.equal(sec.split(longReason).length - 1, 1, "shared reason must appear only once in the section");
+      assert.match(sec, /`g\.U11_Unmeasured` \| unknown \| see above \|/);
+      assert.match(sec, /`g\.U12_Unknown` \| unknown \| see above \|/);
+    }),
+  );
 });
