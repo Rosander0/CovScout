@@ -6,7 +6,7 @@
   </picture>
 
   <p>
-    <img alt="Node.js >= 22.18" src="https://img.shields.io/badge/Node.js-%3E%3D22.18-339933?style=flat-square&logo=nodedotjs&logoColor=white">
+    <img alt="Node.js 22.18+" src="https://img.shields.io/badge/Node.js-%3E%3D22.18-339933?style=flat-square&logo=nodedotjs&logoColor=white">
     <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white">
     <img alt="Java v1: Maven, Gradle, JUnit 5" src="https://img.shields.io/badge/Java-Maven%20%C2%B7%20Gradle%20%C2%B7%20JUnit%205-ED8B00?style=flat-square&logo=openjdk&logoColor=white">
     <img alt="JaCoCo 0.8.15" src="https://img.shields.io/badge/JaCoCo-0.8.15-059669?style=flat-square">
