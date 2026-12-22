@@ -191,6 +191,7 @@ export interface UnitExtractorInput {
   readonly workdir: string;
   readonly intake: IntakeData;
   readonly coverageRaw: CoverageRawData;
+  readonly coverageReasons?: readonly string[];
 }
 
 export interface UnitExtractorOutput {

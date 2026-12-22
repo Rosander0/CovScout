@@ -337,3 +337,76 @@ describe("real Maven end-to-end (COVSCOUT_INTEGRATION=1)", () => {
     }
   });
 });
+
+describe("Task 4.1: unavailable-coverage pipeline (units source-scan -> churn -> rank -> stubs -> report)", () => {
+  it("flows source-scanned unknown units through churn, rank, stubs, and report cleanly", async () => {
+    const repo = await createGitRepo(
+      {
+        "pom.xml": "<project/>",
+        "src/main/java/org/demo/Alpha.java": "package org.demo;\npublic class Alpha {}\nclass Beta {}\n",
+        "src/test/java/org/demo/AlphaTest.java": "package org.demo;\nclass AlphaTest {}\n",
+      },
+      2,
+    );
+    const wd = mkdtempSync(join(tmpdir(), "covscout-e2e-fallback-"));
+    const ctx = (stage: StageName) =>
+      createStageContext(stage, wd, defaultArtifactRegistry, { repoInput: repo, options: OPTIONS });
+    try {
+      assert.equal((await runIntakeStage(ctx("intake"))).status, "ok");
+      writeArtifact<CoverageRawData>(wd, "coverage-raw", {
+        schemaVersion: 1,
+        stage: "coverage",
+        status: "degraded",
+        reasons: ["no-data: Build succeeded (exit 0) but produced no JaCoCo XML report"],
+        data: {
+          mode: "unavailable",
+          tool: { name: "jacoco", version: "0.8.15" },
+          jdk: { versionString: null },
+          build: {
+            kind: "maven",
+            strategy: "inject",
+            argv: ["mvn", "test"],
+            exitCode: 0,
+            timedOut: false,
+            durationMs: 10,
+            truncated: false,
+            logPath: "logs/coverage-build-1.log",
+            errorExcerpt: ["Build succeeded (exit 0) but produced no JaCoCo XML report"],
+            forkDump: null,
+            logTail: [],
+            attempts: [
+              {
+                strategy: "inject",
+                argv: ["mvn", "test"],
+                exitCode: 0,
+                timedOut: false,
+                durationMs: 10,
+                truncated: false,
+                logPath: "logs/coverage-build-1.log",
+                outcome: "no-data",
+              },
+            ],
+          },
+          reports: [],
+          execFiles: [],
+        },
+      });
+
+      assert.equal((await runUnitsStage(ctx("units"))).status, "degraded");
+      assert.equal((await runChurnStage(ctx("churn"))).status, "ok");
+      assert.equal((await runRankStage(ctx("rank"), { onNote: () => {} })).status, "degraded");
+      assert.equal((await runStubsStage(ctx("stubs"))).status, "degraded");
+      assert.equal((await runReportStage(ctx("report"))).status, "degraded");
+
+      const md = readFileSync(join(wd, "REPORT.md"), "utf8");
+      assert.match(md, /Units analyzed: 2; scored candidates: 0; selected: 0/);
+      assert.match(md, /\*\*No coverage analysis was possible\.\*\*/);
+      assert.match(md, /`org\.demo\.Alpha` \| unknown \|/);
+      assert.match(md, /`org\.demo\.Beta` \| unknown \|/);
+      assert.equal(md.includes("AlphaTest"), false, "test sources must never appear as units");
+    } finally {
+      rmTree(repo);
+      rmTree(wd);
+    }
+  });
+});

@@ -56,32 +56,6 @@ export async function runUnitsStage(
   const intake = intakeEnv.data;
   const coverageRaw = coverageEnv.data;
 
-  if (coverageRaw.mode === "unavailable") {
-    const covDetail =
-      coverageEnv.reasons.length > 0
-        ? coverageEnv.reasons.join("; ")
-        : "coverage tool produced no usable data";
-    const reasons = [`Coverage unavailable (${covDetail}); source-scan fallback not implemented`];
-    const emptyData: UnitsData = {
-      units: [],
-      excluded: [],
-      stats: {
-        classElements: 0,
-        units: 0,
-        folded: 0,
-        excluded: 0,
-      },
-    };
-    ctx.write<UnitsData>("units", {
-      schemaVersion: 1,
-      stage: "units",
-      status: "degraded",
-      reasons,
-      data: emptyData,
-    });
-    return { status: "degraded", reasons };
-  }
-
   const cloneDir = intake.repo.localPath;
   if (!existsSync(cloneDir) || !statSync(cloneDir).isDirectory()) {
     return fail([`Cannot run units: clone directory is missing at "${cloneDir}"`]);
@@ -101,6 +75,7 @@ export async function runUnitsStage(
       workdir: ctx.workdir,
       intake,
       coverageRaw,
+      coverageReasons: coverageEnv.reasons,
     });
 
     if (out.status === "failed" || out.data === undefined) {

@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
-import { parseJacocoXmlFile } from "../../src/adapters/java/units.ts";
+import { parseJacocoXmlFile, parseJavaTopLevelTypes } from "../../src/adapters/java/units.ts";
 import type { CoverageRawData, UnitExtractor } from "../../src/adapters/types.ts";
 import {
   NOT_STUBBABLE_REASONS,
@@ -387,7 +387,7 @@ describe("units stage — source resolution, multi-module, default package, and 
 
 describe("units stage — status rules, golden file, seam, 30MB synthetic, and gated smoke", () => {
   it("handles coverage-raw mode 'unavailable', zero-class report, missing artifacts, and malformed XML cleanly", async () => {
-    // 1. coverage-raw mode "unavailable" -> degraded, units: [], reason includes coverage reason + fallback note
+    // 1. coverage-raw mode "unavailable" on empty clone -> degraded, units: [], reason includes coverage reason + source-scan fallback
     {
       const workdir = mkdtempSync(join(tmpdir(), "covscout-units-unavail-"));
       const cloneDir = join(workdir, "repo");
@@ -406,7 +406,7 @@ describe("units stage — status rules, golden file, seam, 30MB synthetic, and g
           res.reasons.some(
             (r) =>
               r.includes("Build timed out after 15 minute(s)") &&
-              r.includes("source-scan fallback not implemented"),
+              r.includes("fell back to source scan (0 unit(s) with unknown coverage)"),
           ),
           `unexpected reasons: ${JSON.stringify(res.reasons)}`,
         );
@@ -710,6 +710,113 @@ describe("units stage — status rules, golden file, seam, 30MB synthetic, and g
       console.log(
         `REAL REPORT STATS: classElements=${env.data.stats.classElements} units=${env.data.stats.units} folded=${env.data.stats.folded} excluded=${env.data.stats.excluded}`,
       );
+    } finally {
+      rmTree(workdir);
+    }
+  });
+});
+
+describe("Task 4.1: source-scan fallback when coverage is unavailable", () => {
+  it("parseJavaTopLevelTypes parses package and top-level types while ignoring nested classes, comments, strings, text blocks, and annotations", () => {
+    const complex = [
+      "\uFEFF// class FakeLineComment {}",
+      "/* enum FakeBlockComment { A } */",
+      "package com.example.record;",
+      "import com.example.record.Helper;",
+      "import java.lang.annotation.*;",
+      '/** interface FakeJavadoc { class AlsoFake {} } */',
+      '@SuppressWarnings("class FakeInString {}")',
+      "@MyAnno(target = Other.class, text = \"\"\"\n  class FakeInTextBlock {}\n\"\"\")",
+      "@Target({ElementType.TYPE, ElementType.METHOD})",
+      "public sealed class ConnectedComponent<T> extends Base implements Runnable {",
+      "  static class Inner { void f() { char c = '{'; String s = \"}\"; new Runnable() { public void run() {} }; } }",
+      "}",
+      "final class Graph { record Local(int x) {} }",
+      "public interface Service {}",
+      "enum Mode { FAST, SAFE }",
+      "public record Pair<A, B>(A first, B second) { public Pair {} }",
+      "@Retention(RetentionPolicy.RUNTIME)",
+      "public @interface Tag { String value() default \"\"; }",
+    ].join("\n");
+
+    assert.deepEqual(parseJavaTopLevelTypes(complex), {
+      packageName: "com.example.record",
+      topLevelTypes: ["ConnectedComponent", "Graph", "Service", "Mode", "Pair", "Tag"],
+    });
+
+    assert.deepEqual(parseJavaTopLevelTypes("class DefaultPkgOnly {}\n"), {
+      packageName: null,
+      topLevelTypes: ["DefaultPkgOnly"],
+    });
+  });
+
+  it("scans production sources with unknown coverage, skips test/build dirs, respects multi-class files, and satisfies conservation", async () => {
+    const workdir = mkdtempSync(join(tmpdir(), "covscout-units-fallback-"));
+    const cloneDir = join(workdir, "repo");
+    try {
+      writeFileTree(cloneDir, {
+        "src/main/java/org/demo/ConnectedComponent.java":
+          "package org.demo;\npublic class ConnectedComponent { static class Edge {} }\nclass Graph {}\n",
+        "src/main/java/org/demo/package-info.java": "package org.demo;\n",
+        "src/main/java/module-info.java": "module org.demo {}\n",
+        "src/main/java/DefaultTop.java": "public record DefaultTop(int id) {}\n",
+        "src/main/java/org/demo/EmptyOnlyComments.java": "// nothing declared here\n",
+        // Test source sets (must be excluded and counted in reasons — Regression #18)
+        "src/test/java/org/demo/ConnectedComponentTest.java":
+          "package org.demo;\nclass ConnectedComponentTest {}\n",
+        "src/integrationTest/java/org/demo/SmokeIT.java": "package org.demo;\nclass SmokeIT {}\n",
+        "mod-a/src/it/java/org/demo/ModIT.java": "package org.demo;\nclass ModIT {}\n",
+        "mod-a/src/testFixtures/java/org/demo/Fixtures.java":
+          "package org.demo;\nclass Fixtures {}\n",
+        // Build artifacts (must be skipped completely)
+        "target/generated-sources/org/demo/Gen.java": "package org.demo;\nclass Gen {}\n",
+        "build/generated/org/demo/Gen2.java": "package org.demo;\nclass Gen2 {}\n",
+      });
+
+      writeIntakeAndCoverage(workdir, cloneDir, [], {
+        coverageMode: "unavailable",
+        coverageStatus: "degraded",
+        coverageReasons: ["no-data: argLine overridden"],
+      });
+
+      const res = await runUnitsStage(createStageContext("units", workdir, defaultArtifactRegistry));
+      assert.equal(res.status, "degraded");
+      assert.ok(res.reasons.some((r) => r.includes("fell back to source scan (3 unit(s) with unknown coverage)")));
+      assert.ok(res.reasons.some((r) => r.includes("Excluded 4 test source file(s)")));
+      assert.ok(res.reasons.some((r) => r.includes("no top-level type declaration found")));
+
+      const env = readArtifact<UnitsData>(workdir, "units");
+      assert.equal(env.status, "degraded");
+      assertConservation(env.data);
+
+      assert.deepEqual(
+        env.data.units.map((u) => u.id),
+        [
+          makeUnitId("java", "src/main/java/DefaultTop.java", "DefaultTop"),
+          makeUnitId("java", "src/main/java/org/demo/ConnectedComponent.java", "org.demo.ConnectedComponent"),
+          makeUnitId("java", "src/main/java/org/demo/ConnectedComponent.java", "org.demo.Graph"),
+        ],
+      );
+
+      for (const u of env.data.units) {
+        assert.deepEqual(u.coverage, { status: "unknown", reason: "no-data: argLine overridden" });
+        assert.deepEqual(u.methods, []);
+        assert.deepEqual(u.nestedClasses, []);
+        assert.equal(u.stubEligible, false);
+        assert.match(u.stubEligibleReason, /unknown/i);
+      }
+
+      const defaultUnit = env.data.units.find((u) => u.qualifiedName === "DefaultTop");
+      assert.equal(defaultUnit?.packageName, null);
+      const graphUnit = env.data.units.find((u) => u.qualifiedName === "org.demo.Graph");
+      assert.equal(graphUnit?.packageName, "org.demo");
+
+      assert.deepEqual(env.data.excluded, [
+        {
+          className: "src/main/java/org/demo/EmptyOnlyComments.java",
+          reason: "no top-level type declaration found",
+        },
+      ]);
     } finally {
       rmTree(workdir);
     }

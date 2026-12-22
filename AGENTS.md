@@ -2,6 +2,8 @@
 
 This file is the spec and the rulebook. Read it fully before every task. If a task conflicts with this file, stop and flag the conflict. Do not resolve it silently.
 
+Revision 2.10: source-scan fallback when coverage is unavailable (Task 4.1): `units` delegates to the adapter to scan production sources and emit units with `coverage.status === "unknown"`, `stubEligible: false`, status always `degraded`.
+
 Revision 2.9: stubs reuse the repository's license header (Task 7.1, section 5.6), because Apache-style repos reject headerless files in their RAT check.
 
 Revision 2.8: `--dump` is read-only (it never runs a stage), and a refused intake never touches existing artifacts (regressions 29 and 30, Task 6.1).
@@ -92,7 +94,7 @@ Rules:
 - `degraded`: the stage ran and produced an artifact, but part of the result is missing or reduced. The reasons say exactly what and how much. The pipeline continues. Exit code 1.
 - `ok`: complete result, no reasons.
 - `coverage`: `mode: "jacoco"` requires a non-empty `reports[]`; `mode: "unavailable"` requires an empty one. A build failure, timeout, missing output, truncated output or JaCoCo/JDK mismatch is `degraded` with `mode: "unavailable"` (or `"jacoco"` if some reports exist), never `failed`.
-- `units`: with `coverage-raw` in `unavailable` mode, the artifact is `degraded` with zero units. Any entry in `excluded` makes it `degraded`. Downstream stages must handle zero units without crashing, and the report must state why no analysis was possible.
+- `units`: with `coverage-raw` in `unavailable` mode, the stage delegates to the language adapter's source-scan fallback (Task 4.1) and produces a `degraded` artifact whose units have `coverage: { status: "unknown", reason }`, `methods: []`, and `stubEligible: false` (zero units if no production sources exist). Any entry in `excluded` makes it `degraded`. Downstream stages must handle zero or all-unknown units without crashing, and the report must state why coverage analysis was not possible and list the unscored units in their own section.
 
 ### Coverage strategy (Java adapter)
 

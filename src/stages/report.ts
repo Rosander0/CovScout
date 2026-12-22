@@ -140,7 +140,11 @@ export function renderReport(inp: ReportInputs): string {
 
   out.push("## Units without coverage data", "");
   if (inp.rank.unscored.length === 0) {
-    out.push("None: every unit has measured coverage.");
+    out.push(
+      inp.rank.stats.units === 0
+        ? "None (no units were analyzed)."
+        : "None: every unit has measured coverage.",
+    );
   } else {
     out.push(
       `${inp.rank.unscored.length} unit(s) could not be scored, so they are not ranked. This is not the same as covered.`,

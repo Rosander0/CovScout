@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, readdirSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { SaxesParser, type SaxesTagPlain } from "saxes";
 import {
@@ -455,12 +455,344 @@ function summarizeExclusions(excluded: readonly ExcludedClass[]): string[] {
     .map(([reason, count]) => `Excluded ${count} class element(s): ${reason}`);
 }
 
+const NON_TYPE_JAVA_FILES = new Set(["package-info.java", "module-info.java"]);
+
+export interface ParsedJavaSource {
+  packageName: string | null;
+  topLevelTypes: string[];
+}
+
+/**
+ * Strips comments, strings, text blocks, and char literals and keeps only
+ * top-level (braceDepth === 0, parenDepth === 0) tokens separated by ';'.
+ */
+function stripJavaToTopLevel(source: string): string {
+  const text = source.startsWith("\uFEFF") ? source.slice(1) : source;
+  const out: string[] = [];
+  let braceDepth = 0;
+  let parenDepth = 0;
+  let i = 0;
+  const len = text.length;
+
+  while (i < len) {
+    const ch = text[i]!;
+    const next = i + 1 < len ? text[i + 1] : "";
+
+    if (ch === "/" && next === "/") {
+      if (braceDepth === 0 && parenDepth === 0) out.push(" ");
+      i += 2;
+      while (i < len && text[i] !== "\n") i++;
+      continue;
+    }
+
+    if (ch === "/" && next === "*") {
+      if (braceDepth === 0 && parenDepth === 0) out.push(" ");
+      i += 2;
+      while (i < len && !(text[i] === "*" && text[i + 1] === "/")) i++;
+      i = Math.min(len, i + 2);
+      continue;
+    }
+
+    if (ch === '"' && next === '"' && text[i + 2] === '"') {
+      if (braceDepth === 0 && parenDepth === 0) out.push(" ");
+      i += 3;
+      while (i < len) {
+        if (text[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (text[i] === '"' && text[i + 1] === '"' && text[i + 2] === '"') {
+          i += 3;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      if (braceDepth === 0 && parenDepth === 0) out.push(" ");
+      i++;
+      while (i < len) {
+        if (text[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (text[i] === '"') {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+
+    if (ch === "'") {
+      if (braceDepth === 0 && parenDepth === 0) out.push(" ");
+      i++;
+      while (i < len) {
+        if (text[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (text[i] === "'") {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+
+    if (ch === "(") {
+      if (braceDepth === 0 && parenDepth === 0) out.push(" ");
+      parenDepth++;
+      i++;
+      continue;
+    }
+
+    if (ch === ")") {
+      if (parenDepth > 0) parenDepth--;
+      if (braceDepth === 0 && parenDepth === 0) out.push(" ");
+      i++;
+      continue;
+    }
+
+    if (ch === "{") {
+      if (braceDepth === 0 && parenDepth === 0) out.push(";");
+      braceDepth++;
+      i++;
+      continue;
+    }
+
+    if (ch === "}") {
+      if (braceDepth > 0) braceDepth--;
+      if (braceDepth === 0 && parenDepth === 0) out.push(";");
+      i++;
+      continue;
+    }
+
+    if (braceDepth === 0 && parenDepth === 0) {
+      out.push(ch);
+    }
+    i++;
+  }
+
+  return out.join("");
+}
+
+/**
+ * Extracts packageName (null for default package) and declared top-level type
+ * names (class, interface, enum, record, @interface) from a Java source file.
+ * Nested/inner/anonymous types are ignored; names are never derived from filenames.
+ */
+export function parseJavaTopLevelTypes(source: string): ParsedJavaSource {
+  const topLevel = stripJavaToTopLevel(source);
+  let packageName: string | null = null;
+  const topLevelTypes: string[] = [];
+
+  for (const rawStmt of topLevel.split(";")) {
+    const stmt = rawStmt.trim();
+    if (stmt.length === 0) continue;
+
+    if (packageName === null) {
+      const pkgMatch =
+        /(?:^|\s)package\s+([A-Za-z_$][A-Za-z0-9_$]*(?:\s*\.\s*[A-Za-z_$][A-Za-z0-9_$]*)*)$/.exec(
+          stmt,
+        );
+      if (pkgMatch !== null) {
+        packageName = pkgMatch[1]!.replace(/\s+/g, "");
+        continue;
+      }
+    }
+
+    if (/^import\s/.test(stmt)) {
+      continue;
+    }
+
+    const typeMatch =
+      /(?:@\s*interface|(?<![.@])\b(?:class|interface|enum|record))\s+([A-Za-z_$][A-Za-z0-9_$]*)/.exec(
+        stmt,
+      );
+    if (typeMatch !== null) {
+      topLevelTypes.push(typeMatch[1]!);
+    }
+  }
+
+  return { packageName, topLevelTypes };
+}
+
+function scanJavaSourceFallback(
+  cloneRoot: string,
+  coverageReasons: readonly string[],
+): UnitExtractorOutput {
+  const unknownReason =
+    coverageReasons.length > 0 ? coverageReasons.join("; ") : "coverage unavailable";
+
+  const prodJavaFiles: string[] = [];
+  let testJavaFilesExcluded = 0;
+  let visited = 0;
+  let hitWalkLimit = false;
+
+  const countTestJava = (absDir: string, depth: number): void => {
+    if (depth > MAX_SOURCE_WALK_DEPTH || visited >= MAX_SOURCE_WALK_ENTRIES) {
+      if (visited >= MAX_SOURCE_WALK_ENTRIES) hitWalkLimit = true;
+      return;
+    }
+    let entries;
+    try {
+      entries = readdirSync(absDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (visited >= MAX_SOURCE_WALK_ENTRIES) {
+        hitWalkLimit = true;
+        return;
+      }
+      visited++;
+      if (entry.isSymbolicLink()) continue;
+      const absPath = join(absDir, entry.name);
+      if (entry.isDirectory()) {
+        if (SKIP_DIR_NAMES.has(entry.name)) continue;
+        countTestJava(absPath, depth + 1);
+      } else if (entry.isFile() && entry.name.endsWith(".java")) {
+        testJavaFilesExcluded++;
+      }
+    }
+  };
+
+  const walk = (absDir: string, relPrefix: string, depth: number): void => {
+    if (depth > MAX_SOURCE_WALK_DEPTH || visited >= MAX_SOURCE_WALK_ENTRIES) {
+      if (visited >= MAX_SOURCE_WALK_ENTRIES) hitWalkLimit = true;
+      return;
+    }
+    let entries;
+    try {
+      entries = readdirSync(absDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (visited >= MAX_SOURCE_WALK_ENTRIES) {
+        hitWalkLimit = true;
+        return;
+      }
+      visited++;
+      if (entry.isSymbolicLink()) continue;
+
+      const relPosix = relPrefix.length > 0 ? `${relPrefix}/${entry.name}` : entry.name;
+      const absPath = join(absDir, entry.name);
+
+      if (entry.isDirectory()) {
+        if (SKIP_DIR_NAMES.has(entry.name)) continue;
+        if (isTestSourcePath(relPosix)) {
+          countTestJava(absPath, depth + 1);
+          continue;
+        }
+        walk(absPath, relPosix, depth + 1);
+        continue;
+      }
+
+      if (entry.isFile() && entry.name.endsWith(".java") && !NON_TYPE_JAVA_FILES.has(entry.name)) {
+        prodJavaFiles.push(relPosix);
+      }
+    }
+  };
+
+  walk(cloneRoot, "", 0);
+  prodJavaFiles.sort((a, b) => a.localeCompare(b));
+
+  const units: TestableUnit[] = [];
+  const excluded: ExcludedClass[] = [];
+  const seenUnitIds = new Set<string>();
+
+  for (const relPosix of prodJavaFiles) {
+    let source: string;
+    try {
+      source = readFileSync(join(cloneRoot, relPosix), "utf8");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      excluded.push({ className: relPosix, reason: `unreadable source file: ${msg}` });
+      continue;
+    }
+
+    const { packageName, topLevelTypes } = parseJavaTopLevelTypes(source);
+    if (topLevelTypes.length === 0) {
+      excluded.push({ className: relPosix, reason: "no top-level type declaration found" });
+      continue;
+    }
+
+    for (const simpleName of topLevelTypes) {
+      const qualifiedName = packageName === null ? simpleName : `${packageName}.${simpleName}`;
+      const id = makeUnitId("java", relPosix, qualifiedName);
+      if (seenUnitIds.has(id)) {
+        excluded.push({
+          className: qualifiedName,
+          reason: `duplicate top-level type in "${relPosix}"`,
+        });
+        continue;
+      }
+      seenUnitIds.add(id);
+
+      units.push({
+        id,
+        language: "java",
+        kind: "class",
+        qualifiedName,
+        sourceFile: relPosix,
+        packageName,
+        coverage: { status: "unknown", reason: unknownReason },
+        nestedClasses: [],
+        methods: [],
+        stubEligible: false,
+        stubEligibleReason: "Coverage unknown (source-scan fallback)",
+      });
+    }
+  }
+
+  units.sort((a, b) => a.id.localeCompare(b.id));
+  excluded.sort((a, b) => a.className.localeCompare(b.className));
+
+  const data: UnitsData = {
+    units,
+    excluded,
+    stats: {
+      classElements: units.length + excluded.length,
+      units: units.length,
+      folded: 0,
+      excluded: excluded.length,
+    },
+  };
+
+  const reasons: string[] = [
+    `Coverage unavailable (${unknownReason}); fell back to source scan (${units.length} unit(s) with unknown coverage)`,
+  ];
+  if (testJavaFilesExcluded > 0) {
+    reasons.push(`Excluded ${testJavaFilesExcluded} test source file(s)`);
+  }
+  if (hitWalkLimit) {
+    reasons.push(`Source scan hit entry limit (${MAX_SOURCE_WALK_ENTRIES}); results may be incomplete`);
+  }
+  if (excluded.length > 0) {
+    reasons.push(...summarizeExclusions(excluded));
+  }
+
+  return { status: "degraded", reasons, data };
+}
+
 export function createJavaUnitExtractor(): UnitExtractor {
   return {
     language: "java",
     async extract(input: UnitExtractorInput): Promise<UnitExtractorOutput> {
-      const { intake, coverageRaw } = input;
+      const { intake, coverageRaw, coverageReasons } = input;
       const cloneRoot = intake.repo.localPath;
+
+      if (coverageRaw.mode === "unavailable") {
+        return scanJavaSourceFallback(cloneRoot, coverageReasons ?? []);
+      }
+
       const resolver = new ModuleSourceResolver(cloneRoot);
 
       const units: TestableUnit[] = [];
