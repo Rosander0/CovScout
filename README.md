@@ -1,33 +1,34 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/banner-light.svg">
-    <img alt="covscout — churn-weighted test coverage gap finder" src="docs/banner-dark.svg" width="880">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/banner-light.svg" />
+    <img alt="CovScout — churn-weighted test coverage gap finder" src="docs/banner-dark.svg" width="880" />
   </picture>
 
+  <p><strong>Find the test coverage gaps that actually hurt — where low line coverage meets high Git churn.</strong><br/>Deterministic CLI that runs JaCoCo alongside Git churn on Maven/Gradle Java repos, ranks gaps transparently, emits compiling <code>@Disabled</code> JUnit 5 stubs, and ships an Agent Skill.</p>
+
   <p>
-    <img alt="Node.js 22.18+" src="https://img.shields.io/badge/Node.js-%3E%3D22.18-339933?style=flat-square&logo=nodedotjs&logoColor=white">
-    <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white">
-    <img alt="Java v1: Maven, Gradle, JUnit 5" src="https://img.shields.io/badge/Java-Maven%20%C2%B7%20Gradle%20%C2%B7%20JUnit%205-ED8B00?style=flat-square&logo=openjdk&logoColor=white">
-    <img alt="JaCoCo 0.8.15" src="https://img.shields.io/badge/JaCoCo-0.8.15-059669?style=flat-square">
+    <img alt="Node.js 22.18+" src="https://img.shields.io/badge/Node.js-%3E%3D22.18-339933?style=flat-square&logo=nodedotjs&logoColor=white" />
+    <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white" />
+    <img alt="Java v1: Maven, Gradle, JUnit 5" src="https://img.shields.io/badge/Java-Maven_%C2%B7_Gradle_%C2%B7_JUnit_5-ED8B00?style=flat-square&logo=openjdk&logoColor=white" />
+    <img alt="JaCoCo 0.8.15" src="https://img.shields.io/badge/JaCoCo-0.8.15-059669?style=flat-square" />
+    <a href="skills/covscout/SKILL.md"><img alt="Agent Skill Included" src="https://img.shields.io/badge/Agent_Skill-Included-171717?style=flat-square" /></a>
   </p>
 
-  <p><strong>Find the test coverage gaps that actually hurt — where low line coverage meets high Git churn.</strong></p>
-
   <p>
-    <a href="#why-covscout">Why CovScout</a> &bull;
-    <a href="#see-it-in-action">See It in Action</a> &bull;
-    <a href="#quick-start">Quick Start</a> &bull;
-    <a href="#how-it-works">How It Works</a> &bull;
-    <a href="#cli-reference">CLI Reference</a> &bull;
-    <a href="#use-as-an-ai-agent-skill">Agent Skill</a> &bull;
-    <a href="#why-you-might-not-want-covscout-yet">Tradeoffs</a>
+    <a href="#why-covscout">Why</a> ·
+    <a href="#see-it-in-action">See It in Action</a> ·
+    <a href="#quick-start">Quick Start</a> ·
+    <a href="#architecture">Architecture</a> ·
+    <a href="#cli-reference">CLI Reference</a> ·
+    <a href="#use-as-an-ai-agent-skill">Agent Skill</a> ·
+    <a href="#honest-scope--tradeoffs">Tradeoffs</a>
   </p>
 </div>
 
 ---
 
-## Why CovScout?
+## Why CovScout
 
 Raw code-coverage reports lie by omission. They put a 0%-covered legacy helper nobody has touched since 2021 at the top of your list, while burying a 25%-covered core parser that took 14 commits this month.
 
@@ -37,8 +38,8 @@ Raw code-coverage reports lie by omission. They put a 0%-covered legacy helper n
 score = (1 - lineCoverage) × ln(1 + commitCount)
 ```
 
-| Class | Line coverage | Recent commits | Score | Why it lands there |
-| --- | ---: | ---: | ---: | --- |
+| Class | Line Coverage | Recent Commits | Score | Why It Lands There |
+| :--- | ---: | ---: | ---: | :--- |
 | `TokenParser` | 20% | 12 | **2.052** | Low coverage **and** actively changing — highest risk |
 | `RetryPolicy` | 50% | 6 | **0.973** | Half covered, still seeing real edits |
 | `LegacyXmlHelper` | 0% | 0 | **0.000** | Untouched in window — not worth interrupting work for |
@@ -110,11 +111,11 @@ Every stub:
 <details>
 <summary><strong>What happens when coverage cannot run?</strong> (honest degradation, never silent zeroes)</summary>
 
-If a repository's build fails, times out, hits a JDK/JaCoCo mismatch, or overrides Surefire's `<argLine>` (preventing the JaCoCo agent from attaching), CovScout does **not** fake 0% coverage or crash with an empty report:
+If a repository's build fails, times out, hits a JDK/JaCoCo mismatch, or overrides Surefire's `<argLine>`, CovScout never fakes 0% coverage or crashes with an empty report:
 
 1. `coverage` records `mode: "unavailable"` with the classified cause (`agent-clash`, `fork-crash`, `unsupported-class-file`, `no-data`, `build-failed`, or `timeout`), filtered error lines, and any Surefire fork dump.
-2. `units` falls back to a **Java source scan**, extracting every top-level production class/interface/enum/record with `coverage.status = "unknown"` and `stubEligible = false` (skipping test source sets and build dirs).
-3. `churn` still computes real Git commit counts; `rank` refuses to score `unknown` units; `REPORT.md` states plainly that no coverage analysis was possible and lists every unscored class in **Units without coverage data**.
+2. `units` falls back to a **Java source scan**, extracting every top-level production class/interface/enum/record with `coverage.status = "unknown"` and `stubEligible = false`.
+3. `churn` still computes real Git commit counts; `rank` refuses to score `unknown` units; `REPORT.md` lists them under **Units without coverage data**.
 4. The CLI exits **`1` (degraded)** so scripts and CI know immediately.
 
 </details>
@@ -123,12 +124,12 @@ If a repository's build fails, times out, hits a JDK/JaCoCo mismatch, or overrid
 
 ## Highlights
 
-- **Artifacts, not a black box //** Seven isolated stages communicate only through Zod-validated JSON files in `<workdir>/artifacts/`. Any stage can be re-run or inspected on its own.
-- **Tri-state coverage //** `measured`, `unmeasured` (e.g., interfaces with no executable lines), and `unknown` (coverage unavailable). Unscored units can never outrank a measured gap.
-- **Self-healing Maven agent clash //** Many Maven repos already bind their own JaCoCo agent via a parent POM. When injecting our agent causes a forked JVM clash, CovScout retries **once** using the repo's own agent within the same `--build-timeout` budget.
-- **Single-pass reproducible churn //** Computed from one `git log` measured back from `HEAD` (never the wall clock), bounded to 100 commits / 6 months, and safe with spaces, quotes, and non-ASCII paths.
-- **Windows-hardened process control //** Runs `mvn.cmd` / `gradlew.bat` through a single process runner, caps captured output streams, prevents Git credential prompts (`GIT_TERMINAL_PROMPT=0`), and kills the **entire process tree** on timeout.
-- **Safe workdirs & automatic cleanup //** Never overwrites an existing `<workdir>/repo`, deletes temp clones on both success and failure (only if this run created them), and keeps `--dump` strictly read-only.
+- **Artifacts, not a black box:** Seven isolated stages communicate only through Zod-validated JSON files in `<workdir>/artifacts/`. Any stage can be re-run or inspected independently.
+- **Tri-state coverage:** `measured`, `unmeasured` (e.g., interfaces with no executable lines), and `unknown` (coverage unavailable). Unscored units never outrank a measured gap.
+- **Self-healing Maven agent clash:** When a parent POM already binds JaCoCo and causes a forked JVM clash, CovScout retries **once** using the repo's own agent within the same `--build-timeout` budget.
+- **Single-pass reproducible churn:** Computed from one `git log` measured back from `HEAD` (never the wall clock), bounded to 100 commits / 6 months, and safe with spaces, quotes, and non-ASCII paths.
+- **Windows-hardened process control:** Runs `mvn.cmd` / `gradlew.bat` via a unified runner, caps captured output streams, disables Git credential prompts (`GIT_TERMINAL_PROMPT=0`), and kills the full process tree on timeout.
+- **Safe workdirs &amp; automatic cleanup:** Never overwrites an existing `<workdir>/repo`, deletes temp clones on both success and failure (only if created by this run), and keeps `--dump` strictly read-only.
 
 ---
 
@@ -144,25 +145,22 @@ If a repository's build fails, times out, hits a JDK/JaCoCo mismatch, or overrid
 ### Setup & Run
 
 ```bash
-# 1. Clone and install minimal dependencies (zod + saxes)
 git clone https://github.com/Rosander0/CovScout.git
 cd CovScout
 npm install
 
-# 2. Run the full pipeline on a GitHub URL or local Git repo
+# Run full pipeline on a GitHub URL or local Git repo
 node src/cli.ts https://github.com/apache/commons-text.git --workdir ./out --history
 
-# 3. Inspect the generated report and draft stubs
+# Inspect generated report and draft stubs
 cat ./out/REPORT.md
 ls ./out/stubs
 ```
 
-### Running or Inspecting a Single Stage
-
-Every stage can be executed or dumped independently against an existing `--workdir`:
+### Run or Inspect a Single Stage
 
 ```bash
-# Run stages one by one (clone is preserved in --stage mode)
+# Run stages individually (clone is preserved in --stage mode)
 node src/cli.ts https://github.com/apache/commons-text.git --stage intake --workdir ./out
 node src/cli.ts --stage coverage --workdir ./out
 node src/cli.ts --stage units    --workdir ./out
@@ -171,13 +169,13 @@ node src/cli.ts --stage rank     --workdir ./out
 node src/cli.ts --stage stubs    --workdir ./out
 node src/cli.ts --stage report   --workdir ./out --history
 
-# Read-only artifact inspection (never runs a stage or touches disk)
+# Read-only artifact inspection (never runs a stage or writes to disk)
 node src/cli.ts --stage rank --workdir ./out --dump
 ```
 
 ---
 
-## How It Works
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -192,24 +190,15 @@ flowchart LR
   S6 -->|stubs.json + .java| S7["7. report<br/>REPORT.md &amp; HISTORY.md"]
 ```
 
-Only three operations touch Java-specific details (**coverage execution**, **unit extraction**, and **stub rendering**). `churn`, `rank`, `report`, and the CLI runner are completely language-blind — verified by an end-to-end fake-adapter seam test.
+Only three operations touch Java-specific details (**coverage execution**, **unit extraction**, and **stub rendering**). `churn`, `rank`, `report`, and the CLI runner are language-blind — verified by an end-to-end fake-adapter seam test.
 
-### Workdir Layout
-
-```text
-<workdir>/
-├── REPORT.md            # Human-readable gap report, unscored units, churn window, diagnostics
-├── HISTORY.md           # Appended when --history is passed (capped at 20 newest entries)
-├── stubs/               # Generated JUnit 5 stubs mirroring src/test/java/... (outside the clone)
-├── artifacts/           # Zod-validated JSON contract for each stage
-│   ├── intake.json
-│   ├── coverage-raw.json
-│   ├── units.json
-│   ├── churn.json
-│   ├── rank.json
-│   └── stubs.json
-└── logs/                # Full streamed build logs (one file per coverage attempt)
-```
+| Workdir Path | Purpose |
+| :--- | :--- |
+| `<workdir>/REPORT.md` | Human-readable gap report, unscored units, churn window, diagnostics |
+| `<workdir>/HISTORY.md` | Appended when `--history` is passed (capped at 20 newest entries) |
+| `<workdir>/stubs/` | Generated JUnit 5 stubs mirroring `src/test/java/...` (outside the clone) |
+| `<workdir>/artifacts/` | Zod-validated JSON contracts (`intake`, `coverage-raw`, `units`, `churn`, `rank`, `stubs`) |
+| `<workdir>/logs/` | Full streamed build logs (one file per coverage attempt) |
 
 ---
 
@@ -220,13 +209,13 @@ node src/cli.ts <repo-url-or-path> [--top <n>] [--build-timeout <minutes>] [--hi
                 [--stage <name>] [--workdir <dir>] [--dump]
 ```
 
-Flags work in any argument position. `<repo-url-or-path>` is required for a full run and for `--stage intake`, and optional for all other `--stage` invocations (read from `<workdir>/artifacts/intake.json`).
+Flags work in any position. `<repo-url-or-path>` is required for a full run and `--stage intake`, and read from `<workdir>/artifacts/intake.json` for all other `--stage` invocations.
 
 | Flag | Default | Description |
-| --- | --- | --- |
+| :--- | :--- | :--- |
 | `--top <n>` | `5` | Maximum number of ranked gaps to select (`n >= 1`) |
 | `--build-timeout <minutes>` | `15` | Total time budget across all coverage build attempts (`minutes >= 1`) |
-| `--history` | `false` | Append a run summary to `<workdir>/HISTORY.md` (kept to newest 20 entries) |
+| `--history` | `false` | Append a run summary to `<workdir>/HISTORY.md` (newest 20 entries kept) |
 | `--stage <name>` | *(full run)* | Run one stage: `intake`, `coverage`, `units`, `churn`, `rank`, `stubs`, `report` |
 | `--workdir <dir>` | *(temp dir)* | Directory for artifacts, logs, stubs, and report (required with `--stage`) |
 | `--dump` | `false` | Read-only: print the stage's existing JSON artifact without running anything |
@@ -234,9 +223,9 @@ Flags work in any argument position. `<repo-url-or-path>` is required for a full
 ### Exit Codes
 
 | Code | Meaning |
-| ---: | --- |
+| ---: | :--- |
 | `0` | Clean run — every stage succeeded with no degradations |
-| `1` | Degraded result produced (e.g., coverage unavailable, fallback selection, non-Jupiter repo, or clone cleanup error) |
+| `1` | Degraded result produced (coverage unavailable, fallback selection, non-Jupiter repo, or cleanup error) |
 | `2` | Stage or pipeline failed (missing/corrupt artifact, git error, refused existing clone) |
 | `64` | Bad CLI usage (unknown flag, invalid number, missing required argument) |
 
@@ -244,40 +233,33 @@ Flags work in any argument position. `<repo-url-or-path>` is required for a full
 
 ## Use as an AI Agent Skill
 
-CovScout is deterministic software (zero LLM calls), which makes it a strong backend for coding agents: **CovScout measures real JaCoCo coverage + Git churn and generates compiling `@Disabled` JUnit 5 stubs; your coding agent loads the skill to run CovScout and fill in the `// TODO(covscout): verify expected behavior` test bodies.**
+CovScout is deterministic software (zero LLM calls): **CovScout measures real JaCoCo coverage + Git churn and generates compiling `@Disabled` JUnit 5 stubs; your coding agent loads the skill to run CovScout and implement real assertions.**
 
-This repository ships a ready-to-use Agent Skill at **[`skills/covscout/SKILL.md`](skills/covscout/SKILL.md)** compatible with Antigravity, Claude Code, Codex, and Cursor:
+Ships with a ready-to-use Agent Skill at [`skills/covscout/SKILL.md`](skills/covscout/SKILL.md) for Antigravity, Claude Code, Codex, and Cursor:
 
 ```bash
-# Install via the Agent Skills CLI (or copy skills/covscout/ into your agent's skills folder)
+# Install via Agent Skills CLI
 npx skills add Rosander0/CovScout
 
-# Manual install examples:
-#   Project-local (Cursor / Codex / universal):  cp -r skills/covscout .agents/skills/covscout
-#   Claude Code (global):                         cp -r skills/covscout ~/.claude/skills/covscout
-#   Antigravity (global):                         cp -r skills/covscout ~/.gemini/config/skills/covscout
+# Or copy manually:
+#   Project-local:        cp -r skills/covscout .agents/skills/covscout
+#   Claude Code (global): cp -r skills/covscout ~/.claude/skills/covscout
+#   Antigravity (global): cp -r skills/covscout ~/.gemini/config/skills/covscout
 ```
 
-Once installed, prompt your agent with something like:
-
-> *"Use the `covscout` skill to find the top 3 high-churn coverage gaps in this Java repo and turn the generated stubs into passing JUnit 5 tests."*
-
-What the skill enforces:
-1. Runs CovScout into a fresh `--workdir` and checks exit codes (`0` / `1` / `2`) instead of guessing coverage.
-2. Reads `REPORT.md` and inspects stages read-only via `--dump`.
-3. Implements real assertions against the actual production source, removes `@Disabled`, and verifies every test compiles and passes with Maven or Gradle.
+Prompt your agent: *"Use the `covscout` skill to find the top 3 high-churn coverage gaps in this Java repo and turn the generated stubs into passing JUnit 5 tests."*
 
 ---
 
-## Why You Might Not Want CovScout Yet
+## Honest Scope & Tradeoffs
 
-Honest scope of v1:
-
-- **Java only.** Multi-language seams are built and tested, but no Python, TypeScript, or Go adapter exists yet.
-- **JUnit 5 stubs only.** Repos using JUnit 4 or TestNG are still analyzed and ranked, and CovScout flags the mismatch as `degraded`, but generated stubs always target JUnit Jupiter.
-- **Scaffolding, not AI-guessed tests.** JaCoCo bytecode reports don't tell us constructor arguments, visibility, or mocks, so CovScout refuses to guess — stubs are `@Disabled` skeletons with `// TODO(covscout): verify expected behavior`.
-- **Hardcoded Surefire `<argLine>` in Maven.** If a project's `pom.xml` sets `<argLine>` without `@{argLine}` (for example `jhy/jsoup`), Surefire drops JaCoCo's injected `-javaagent`. CovScout will not silently rewrite your `pom.xml`; it degrades cleanly to a source scan with `unknown` coverage and tells you why.
-- **Gradle is implemented, lightly field-tested.** Maven has been exercised heavily on real repositories; Gradle support uses an injected init script and has had less real-world mileage so far.
+> [!NOTE]
+> **v1 boundaries:**
+> - **Java only.** Multi-language seams are built and tested, but no Python, TypeScript, or Go adapter exists yet.
+> - **JUnit 5 stubs only.** JUnit 4 / TestNG repos are still analyzed and ranked (flagged `degraded`), but generated stubs target JUnit Jupiter.
+> - **Scaffolding, not AI-guessed tests.** JaCoCo bytecode does not encode constructor args or mocks, so stubs stay `@Disabled` skeletons with `// TODO(covscout)` comments.
+> - **Hardcoded Surefire `<argLine>`.** If a `pom.xml` sets `<argLine>` without `@{argLine}`, Surefire drops JaCoCo's `-javaagent`. CovScout refuses to silently rewrite `pom.xml` and degrades cleanly to a source scan.
+> - **Gradle is lightly field-tested** compared to Maven.
 
 ---
 
@@ -286,7 +268,7 @@ Honest scope of v1:
 ```bash
 npm run typecheck                  # Strict TypeScript check (tsc --noEmit)
 npm test                           # Fast unit, golden-file, regression, and seam tests
-COVSCOUT_INTEGRATION=1 npm test    # Also run real Maven end-to-end & integration tests
+COVSCOUT_INTEGRATION=1 npm test    # Include real Maven end-to-end integration tests
 ```
 
 On Windows PowerShell:
@@ -295,4 +277,4 @@ On Windows PowerShell:
 $env:COVSCOUT_INTEGRATION = "1"; npm test; Remove-Item Env:COVSCOUT_INTEGRATION
 ```
 
-Every stage has golden-file fixtures, and the suite enforces 30 named regression invariants documented in **[AGENTS.md](AGENTS.md)** (the full architecture specification and design rulebook).
+Every stage has golden-file fixtures, and the suite enforces 30 named regression invariants documented in [`AGENTS.md`](AGENTS.md).
